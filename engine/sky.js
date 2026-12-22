@@ -21,13 +21,12 @@ const SKY_FRAG = `
     if (uCirrus > 0.0 && d.y > 0.03) {
       vec2 p = d.xz / d.y * 2.2;
       float patchm = smoothstep(0.5, 0.82, vnoise(p * 0.35 + 3.0) * 0.7 + vnoise(p * 0.9) * 0.3);
-      vec2 q = p * 3.2 * vec2(1.0, 1.4);
-      vec2 cell = floor(q);
-      vec2 f = fract(q) - 0.5;
-      vec2 jit = vec2(hsh(cell), hsh(cell + 7.1)) - 0.5;
-      float r = length((f - jit * 0.35) * vec2(1.0, 1.6));
-      float puff = 1.0 - smoothstep(0.14, 0.33, r);
-      float a = patchm * puff * smoothstep(0.03, 0.2, d.y) * uCirrus;
+      // 同じ格子に並ぶ白点を避ける。上空ほど房が分かれ、水平線で薄くつながる。
+      vec2 q = p * vec2(1.45, 2.5);
+      q.y += 1.65 * sin(p.x * 0.8 + p.y * 0.45);
+      float wisps = vnoise(q) * 0.67 + vnoise(q * 2.4 + 6.2) * 0.33;
+      float puff = smoothstep(0.42, 0.73, wisps);
+      float a = patchm * puff * smoothstep(0.06, 0.26, d.y) * uCirrus;
       vec3 lit = mix(mix(vec3(1.0), uSunCol, 0.4), uHor * 1.1, 0.25);
       lit = mix(lit, mix(uHor, uTop, 0.5) * 1.25, uNight); // at night only faintly lighter than the sky
       c = mix(c, lit, a * (1.0 - uNight * 0.6));

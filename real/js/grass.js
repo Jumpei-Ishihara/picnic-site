@@ -100,7 +100,7 @@ export function createRealGrass({ scene, terrain, quality, rnd = Math.random }) 
           uniform vec4 uGrid, uHBox, uHide;
           uniform float uTime, uWind, uHideYaw;
           uniform vec2 uWindDir;
-          varying vec3 vGrassCol;
+          varying vec3 vGrassNormal; varying vec3 vGrassCol;
           varying float vGrassT;
           varying float vGrassR;
           vec3 grassP;`)
@@ -137,16 +137,16 @@ export function createRealGrass({ scene, terrain, quality, rnd = Math.random }) 
           #ifdef USE_TANGENT
             vec3 objectTangent = vec3(1.0, 0.0, 0.0);
           #endif`)
-        .replace('#include <begin_vertex>', 'vec3 transformed = grassP;');
+        .replace('#include <begin_vertex>', 'vGrassNormal = normalize(transformedNormal); vec3 transformed = grassP;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vGrassCol;\nvarying float vGrassT;\nvarying float vGrassR;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vGrassNormal; varying vec3 vGrassCol;\nvarying float vGrassT;\nvarying float vGrassR;')
         .replace('#include <color_fragment>', `#include <color_fragment>
           // 根もとは暗く、先は明るく黄みに。1 本ごとのむら
           diffuseColor.rgb *= vGrassCol * mix(0.45, 1.25, vGrassT) * (0.8 + 0.4 * vGrassR);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.15, 1.08, 0.8), vGrassT * vGrassR * 0.6);`)
         .replace('#include <normal_fragment_begin>', `
           float faceDirection = gl_FrontFacing ? 1.0 : -1.0;
-          vec3 normal = normalize(vNormal); // 裏も表と同じ向き（葉の裏が暗くならないように）
+          vec3 normal = normalize(vGrassNormal); // 裏も表と同じ向き（葉の裏が暗くならないように）
           vec3 nonPerturbedNormal = normal;`);
     };
     m.customProgramCacheKey = () => 'real-grass-' + layer;

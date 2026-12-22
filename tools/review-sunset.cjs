@@ -49,7 +49,7 @@ const replace=(s,a,b)=>{assert.ok(s.includes(a),'Missing ablation marker: '+a);r
    page.on('request',r=>{
     const u=new URL(r.url()),key=u.pathname.slice(1);
     if(u.origin==='http://127.0.0.1:8790'&&source[key])return r.respond({status:200,contentType:key.endsWith('.html')?'text/html':'application/javascript',body:source[key]});
-    if(process.env.THREE_LOCAL&&r.url()==='https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js')return r.respond({status:200,contentType:'application/javascript',headers:{'access-control-allow-origin':'*'},body:fs.readFileSync(process.env.THREE_LOCAL,'utf8')});
+    if(process.env.THREE_LOCAL&&require('./local-three.cjs').matches(r.url()))return require('./local-three.cjs').respond(r);
     return r.continue();
    });
    await page.evaluateOnNewDocument(()=>{window.requestAnimationFrame=()=>0;});

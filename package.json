@@ -7,12 +7,15 @@
     "build": "vite build",
     "preview": "vite preview --port 8790",
     "test": "node --test tests/bridge.test.cjs tests/engine.test.mjs tests/scene.test.mjs tests/lighting.test.mjs tests/pony.test.mjs tests/pony-model.test.mjs tests/legacy.test.mjs",
-    "test:unit": "node --test tests/engine.test.mjs tests/scene.test.mjs tests/lighting.test.mjs tests/pony.test.mjs tests/pony-model.test.mjs"
+    "test:unit": "node --test tests/engine.test.mjs tests/scene.test.mjs tests/lighting.test.mjs tests/pony.test.mjs tests/pony-model.test.mjs",
+    "test:browser": "node tools/regression/run.mjs",
+    "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "three": "0.160.0"
+    "three": "0.187.0"
   },
   "devDependencies": {
-    "vite": "^6.0.0"
+    "typescript": "5.9.3",
+    "vite": "8.4.4"
   }
 }

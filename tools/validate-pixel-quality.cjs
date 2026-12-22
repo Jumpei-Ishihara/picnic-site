@@ -11,7 +11,7 @@ const assert = require('node:assert/strict');
 const ROOT = path.resolve(__dirname, '..');
 const OUT_ROOT = path.join(ROOT, 'docs', 'pixel-quality-validation');
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const THREE_PATH = path.join(ROOT, 'node_modules', 'three', 'build', 'three.module.js');
+const THREE_VERSION = require('../package.json').dependencies.three;
 
 const args = process.argv.slice(2);
 const stage = args.find(a => !a.startsWith('-')) || 'after';
@@ -46,14 +46,8 @@ const ELEVATED_VIEW = {
 
 function startServer() {
   return new Promise((resolve, reject) => {
-    const threeSrc = fs.readFileSync(THREE_PATH, 'utf8');
     const server = http.createServer((req, res) => {
       const urlPath = new URL(req.url, 'http://127.0.0.1').pathname;
-      if (urlPath === '/__local_three.module.js') {
-        res.writeHead(200, { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
-        res.end(threeSrc);
-        return;
-      }
       const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
       const file = path.resolve(ROOT, rel);
       if (!file.startsWith(ROOT + path.sep) && file !== ROOT) {
@@ -66,8 +60,8 @@ function startServer() {
       const mime = MIME[ext] || 'application/octet-stream';
       if (ext === '.html') {
         const html = fs.readFileSync(file, 'utf8').replace(
-          'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
-          '/__local_three.module.js'
+          `https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/`,
+          '/node_modules/three/'
         );
         res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-store' });
         res.end(html);

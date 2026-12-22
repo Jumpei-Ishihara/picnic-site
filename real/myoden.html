@@ -56,15 +56,18 @@
 
   <script type="importmap">
     { "imports": {
-      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
     } }
   </script>
   <!-- preload:start（tools/real/preload.py が書く。手で直さない） -->
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" />
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" />
+  <link rel="modulepreload" href="../engine/site.js" />
   <link rel="modulepreload" href="js/app.js" />
   <link rel="modulepreload" href="../realsite/myoden-structures.js" />
   <link rel="modulepreload" href="../engine/ui.js" />
+  <link rel="modulepreload" href="../engine/site-player.js" />
+  <link rel="modulepreload" href="../engine/frame-clock.js" />
   <link rel="modulepreload" href="../engine/collision.js" />
   <link rel="modulepreload" href="../engine/player.js" />
   <link rel="modulepreload" href="../engine/season.js" />
@@ -85,12 +88,12 @@
   <link rel="modulepreload" href="../engine/worker-task.js" />
   <link rel="modulepreload" href="js/ground.js" />
   <link rel="modulepreload" href="js/terrain-core.js" />
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/objects/Reflector.js" />
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/objects/Reflector.js" />
   <link rel="modulepreload" href="js/vendor/ez-tree/index.js" />
   <link rel="modulepreload" href="../engine/structures.js" />
   <link rel="modulepreload" href="../engine/backdrop.js" />
   <link rel="modulepreload" href="../realsite/edogawa-banks.js" />
-  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/utils/BufferGeometryUtils.js" />
+  <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/utils/BufferGeometryUtils.js" />
   <link rel="modulepreload" href="js/vendor/ez-tree/tree.js" />
   <link rel="modulepreload" href="js/vendor/ez-tree/enums.js" />
   <link rel="modulepreload" href="js/vendor/ez-tree/presets.js" />
@@ -122,12 +125,13 @@
   <!-- preload:end -->
   <script type="module">
     import * as THREE from 'three';
+    import { loadSite } from '../engine/site.js';
     import { startRealScene } from './js/app.js';
     import { createArchPipeBridge, stripeMaterial, createRailYard, createBoats } from '../realsite/myoden-structures.js';
     import { showStartupError } from '../engine/ui.js';
     try {
 
-    const data0 = await (await fetch('../scenes/myoden/scene.json')).json();
+    const data0 = await loadSite('myoden', '../scenes/myoden/');
     // 川の向こう側か（川の中ほどの線から、川を横切る向き（北東）に）
     const ACR = data0.levee.across * Math.PI / 180, ACX = Math.sin(ACR), ACZ = -Math.cos(ACR);
     const farSide = (x, z) => {

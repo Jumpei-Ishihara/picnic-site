@@ -92,8 +92,16 @@ const FRAG = `
     float fres = clamp(0.22 + 0.74 * pow(1.0 - clamp(dot(V, nR), 0.0, 1.0), 3.2), 0.2, 0.92);
     vec3 col = mix(refr, refl, fres);
 
-    // 岸辺の泡（寄せては返す）
-    if (depth < 0.05 + sin(vWorld.z * 5.5 + t * 3.0) * 0.02) col = uFoam;
+    // 浅瀬の水色と途切れる泡。模様は川底に固定し、時間は整数周期で戻す。
+    if (depth < 0.45 && inside > 0.5) {
+      float shelf = 1.0 - smoothstep(0.03, 0.45, depth);
+      col = mix(col, uShallow, shelf * 0.22);
+      float wash = sin(dot(vWorld.xz, vec2(1.1, 2.4)) - t * 2.0);
+      float lace = sin(dot(vWorld.xz, vec2(4.3, -2.1)) + t * 3.0);
+      float edge = depth - 0.048 - 0.024 * wash - 0.012 * lace;
+      float foam = 1.0 - smoothstep(0.0, 0.023, edge);
+      col = mix(col, uFoam, foam * (0.60 + 0.24 * wash + 0.12 * lace));
+    }
 
     // 太陽（夜は月）のきらめきの筋：白い芯と水色のふち
     // far away the wave grid would alias into rings: flatten the glint normal there and use a sparkle path instead

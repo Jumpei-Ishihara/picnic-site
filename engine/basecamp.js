@@ -3,6 +3,7 @@
 //   移した場所は場面ごとにブラウザに覚える（使えないときは毎回もとの場所から）。
 //   シートを基準にした視点（座る・寝ころぶ）は fromHome で「もとの場所での位置」を「いまの場所での位置」に読み替える。
 import * as THREE from 'three';
+import { sceneKey } from './ui.js';
 
 /**
  * @param {object} o
@@ -159,7 +160,7 @@ export function bindBaseCampUI({ base, toast, player, isEnabled = () => true, on
   }
   bind(hereId, here);
   bind(homeId, home);
-  addEventListener('keydown', e => { if (e.code === 'KeyB' && !e.repeat && !e.metaKey && !e.ctrlKey) here(); });
+  addEventListener('keydown', e => { if (e.code === 'KeyB' && !e.repeat && sceneKey(e)) here(); });
   sync();
   return { here, home, sync };
 }

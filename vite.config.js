@@ -23,23 +23,32 @@ function picnicAssetsPlugin() {
     name: 'picnic-static-assets',
     transformIndexHtml: {
       order: 'pre',
-      handler(html, ctx) {
+      handler(html) {
         // When bundled by Vite (dev or build), let Vite resolve 'three' from package.json
         // instead of the CDN importmap kept for zero-build python http.server compatibility.
-        if (ctx.server || ctx.bundle) {
-          return html.replace(/<script\s+type=["']importmap["'][^>]*>[\s\S]*?<\/script>\s*/gi, '');
-        }
-        return html;
+        // Raw module links would cause Vite to build a second copy of the same assets.
+        // Keep the quality-dependent inline ground texture preloader.
+        return html.replace(/<script\s+type=["']importmap["'][^>]*>[\s\S]*?<\/script>\s*/gi, '')
+          .replace(/<!-- preload:start[\s\S]*?<!-- preload:end -->/g,
+            block => block.replace(/<link\s+[^>]*>\s*/g, ''));
       }
     },
-    closeBundle() {
-      const dist = path.join(rootDir, 'dist');
+    writeBundle({ dir }) {
+      const dist = path.resolve(rootDir, dir);
       copyDirFiltered(
         path.join(rootDir, 'scenes'),
         path.join(dist, 'scenes'),
         (_p, entry) => !entry.isDirectory() && entry.name.endsWith('.png')
       );
       copyDirFiltered(path.join(rootDir, 'real', 'assets'), path.join(dist, 'real', 'assets'));
+      // The entry page links to both legacy standalone pages. Their classic scripts
+      // import the export client at runtime. Keep legacy/exports out of the site.
+      for (const rel of ['legacy/picnic_3d.html', 'legacy/pixelart_2d.html',
+        'engine/legacy-export.js', 'engine/bridge-client.js']) {
+        fs.mkdirSync(path.dirname(path.join(dist,rel)), {recursive:true});
+        fs.copyFileSync(path.join(rootDir,rel), path.join(dist,rel));
+      }
+      fs.copyFileSync(path.join(rootDir,'node_modules/three/LICENSE'), path.join(dist,'three-LICENSE.txt'));
     }
   };
 }
@@ -51,7 +60,17 @@ export default defineConfig({
     target: 'es2022',
     outDir: 'dist',
     emptyOutDir: true,
-    rollupOptions: {
+    rolldownOptions: {
+      output: {
+        // Keep stable Three.js code cacheable across scene and UI edits.
+        codeSplitting: {
+          includeDependenciesRecursively: false,
+          groups: [
+            { name: 'three-core', test: /[/\\]three[/\\]build[/\\]three\.core\.js$/ },
+            { name: 'three-webgl', test: /[/\\]three[/\\]build[/\\]three\.module\.js$/ }
+          ]
+        }
+      },
       input: {
         index: path.resolve(rootDir, 'index.html'),
         picnic: path.resolve(rootDir, 'picnic.html'),

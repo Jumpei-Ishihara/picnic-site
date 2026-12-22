@@ -1,7 +1,7 @@
 # ドット絵ワールド共通エンジン
 
 `town_3d.html`（ドット街さんぽ）から切り出した、場面に依存しない仕組みです。
-`town_3d.html` と `picnic.html`（川辺のピクニック）がこれを使っています。
+実在4地点、写実3地点、街と川辺で必要な部品を共有します。
 
 ES モジュールなので、ファイルを直接開くのではなくローカルサーバー経由で開いてください。
 
@@ -9,7 +9,7 @@ ES モジュールなので、ファイルを直接開くのではなくロー�
 cd ~/picnic-site && python3 -m http.server 8790
 ```
 
-`three` は各 HTML の importmap で読み込みます（現在 `three@0.160.0`）。
+Three.js r187を使います。Viteはnpm、直配信は各HTMLのimportmapから読み込みます。
 
 2026-10-22の安全性・復旧・性能改修は [詳細設計・検証記録](../docs/REFACTOR_DESIGN.md) を参照してください。`capture.busy` は準備・録画・保存中を表し、`capture.recording` は録画中だけです。結果リンクは共通の `export-ui.js` が所有し、置換時に `dispose()` でBlobのURLを解放します。
 
@@ -17,6 +17,10 @@ cd ~/picnic-site && python3 -m http.server 8790
 
 | ファイル | 役割 | 主な関数 |
 |---|---|---|
+| `site.js` | 実在地点の読込、格子と単位の検証、季節と拠点に応じた視点変換 | `loadSite` `validateSite` `resolveView` |
+| `site-player.js` | 着座、視点変更と歩き始めの姿勢 | `createSitePlayer` |
+| `frame-clock.js` | 交通と経過時間の更新、録画用の周期サンプリング | `createFrameClock` |
+| `pixel-scene.js` | 実在4地点の起動、更新、影・反射・本描画の順序、キャプチャ復帰 | `createPixelScene` |
 | `pixel-kit.js` | 共通パレット、乱数、ドット絵テクスチャ、トゥーンマテリアル、素材ごとの3色塗り | `MASTER_PALETTE` `PPM` `mulberry32` `makePicker` `makeCanvas` `shade` `pixelTex` `createToon` `rampify` `RAMP` `glsl` |
 | `pixel-renderer.js` | 低解像度描画 → 輪郭線・ディザ・減色（43色パレット または 各色N段階）→ 拡大。空気中の光の筋、明るい点のにじみ、縦長画面の視野補正も行う | `createPixelRenderer`（`setQuantize` `setVolumetric` `setBloom` `setGrade` `setSunRays`） |
 | `sky.js` | 空（グラデーション・太陽・月・星）、遠景の山、雲、高い空のうろこ雲（`cirrus`）。広い場面では `radius`（空の球）と `cloudScale` を大きく、`mountains: 0` | `createSky` |
@@ -37,7 +41,7 @@ cd ~/picnic-site && python3 -m http.server 8790
 | `bridge-client.js` | Originを限定したローカルブリッジの認証・POST、毎回のヘルス確認、元形式を保ったアップロード | `createBridgeClient` |
 | `worker-task.js` | Workerの生成・送信・実行・期限切れの代替処理と終了 | `runWorkerTask` |
 | `legacy-export.js` | 旧2D・旧3Dの確定保存名・ブラウザ保存要求・結果不明の表示、古い応答の排除 | `updateLegacyExportStatus` |
-| `export-ui.js` | 5場面共通の書き出しUI、失敗時復旧、結果リンクの寿命管理 | `createExportUI` |
+| `export-ui.js` | 5場面共通の書き出しUI、失敗時復旧、結果リンクの寿命管理 | `bindExportUI` `createExportUI` |
 | `capture.js` | PNG とループ動画の書き出し（320×180 を 4 倍して 1280×720）。~/Downloads へはブリッジ経由、無ければブラウザのダウンロード | `createCapture` |
 | `ui.js` + `ui.css` | 下部バー、通知、時刻スライダー、パネル、スタート画面、スティックの見た目 | `bindButton` `createToast` `bindTimeControls` `fmtTime` |
 
@@ -91,6 +95,8 @@ requestAnimationFrame(function frame(now) {
 `ui.css` を読み込み、使う部品だけ置けば動きます。省いた部品は単に表示されません。
 
 - `#view`：描画先の canvas
+- `#menu` と `#export` は `placeAboveDock` でバーの上に配置する。ピクニックの5場面では `bindExportUI` が開閉をまとめて扱う。保存範囲を表示する間だけ `#view` を `#x-preview` に移し、閉じるときや録画前に元の親と順序に戻す。
+- キーボード操作の入口では `sceneKey(event)` を確認する。押下状態の解除にはこの判定を使わない。
 - `#hud-tl`（`.title` と `#loc`）：左上の場所表示
 - `#bar`：下部バー。`.group` で区切り、スマホでは `.opts` を ⚙️（`#o-more`）の中にしまう
   - `#m-walk` `#m-stroll` `#s-pause`：モード切替と一時停止（`#s-pause.show` で表示）
@@ -149,7 +155,8 @@ node tools/export_server.js
 - 許可Origin（既定は localhost:8790 / 127.0.0.1:8790）でブリッジ（`tools/export_server.js`）が動いていれば、書き出したファイルを ~/Downloads に直接保存します。`.mp4` は ffmpeg で H.264 に変換されます。通常起動は待機のみで、旧版の明示生成には `--generate-legacy` を使います。
 - ブリッジが無ければ、ブラウザのダウンロードとして保存します（形式はブラウザ次第で mp4 または webm）。
 - 録画中は `capture.elapsed()` を場面の時計にしてください（0 秒から始まるので、周期の倍数の長さなら最初と最後がつながります）。描画のたびに `capture.frame()` を呼びます。カメラは `controls.settle()` で静止させます。
-- 書き出し中は描画解像度を 320×180 に固定し、画面には比率を保って表示します。
+- 表示寸法は書き出し、プレビュー、通常画面の順に優先します。書き出しとプレビューは `createCapture` の同じ `source`（既定320×180）を使います。PNGの保存後もプレビューを継続し、パネルを閉じた時点の画面サイズで通常の画角を再計算します。
+- 録画の接続確認を待っている間も `stopVideo()` で中止できます。保存を開始した後は完了を待ちます。
 
 ## 注意
 

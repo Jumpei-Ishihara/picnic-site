@@ -192,7 +192,7 @@ export function createRealWater({ scene, level, bounds, heightAt, depthBox, refl
       const turned = camera.quaternion.angleTo(lastQ) > 0.03 || camera.position.distanceToSquared(lastP) > 0.25;
       if (n % 2 === 0 && !turned) return;
       lastQ.copy(camera.quaternion); lastP.copy(camera.position);
-      draw(renderer, scene, camera, ...rest);
+      draw.call(mesh, renderer, scene, camera, ...rest);
     };
   }
   scene.add(mesh);

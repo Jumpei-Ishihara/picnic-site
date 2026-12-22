@@ -1,5 +1,6 @@
 // 一人称の歩行操作：キーボード・ドラッグ見回し・スマホのスティック・タップした場所へ歩く・おまかせ散策
 import * as THREE from 'three';
+import { sceneKey } from './ui.js';
 import { findPath } from './collision.js';
 
 /**
@@ -148,9 +149,9 @@ export function createPlayerController(o) {
   // ---- キーボード（移動キーのみ。E や Esc は場面側で扱う）----
   const MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
   window.addEventListener('keydown', e => {
-    if (e.repeat && keys[e.code]) return;
+    if (!isInputEnabled() || !sceneKey(e)) return;
+    if (!MOVE_KEYS.includes(e.code) && e.code !== 'ShiftLeft' && e.code !== 'ShiftRight') return;
     keys[e.code] = true;
-    if (!isInputEnabled()) return;
     if (e.code.startsWith('Arrow')) e.preventDefault();
     if (MOVE_KEYS.includes(e.code) && mode === 'stroll') setMode('walk');
   });

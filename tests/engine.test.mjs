@@ -45,7 +45,7 @@ test('inherited URL and storage keys never become quality/season settings', () =
   assert.equal(getQuality().key, 'high'); assert.equal(getSeason('constructor').key, 'autumn');
 });
 
-function captureEnv({ constructorFails = false, startFails = false, nullPng = false, prepareVideo = () => {} } = {}) {
+function captureEnv({ constructorFails = false, startFails = false, nullPng = false, options = {}, prepareVideo = () => {} } = {}) {
   let recorder, stopped = 0, revoked = [], fixed = [], clicks = 0, events = [];
   globalThis.fetch = async () => { throw Error('bridge unavailable'); };
   globalThis.URL.createObjectURL = () => 'blob:test'; globalThis.URL.revokeObjectURL = u => revoked.push(u);
@@ -59,9 +59,40 @@ function captureEnv({ constructorFails = false, startFails = false, nullPng = fa
     start() { if (startFails) throw Error('start failed'); this.state = 'recording'; }
     stop() { this.state = 'inactive'; this.ondataavailable?.({ data: new Blob(['webm']) }); this.onstop?.(); }
   };
-  const capture = createCapture({ canvas: {}, pixel: { setFixedSize: s => fixed.push(s) }, prepareVideo: () => { events.push('prepare'); prepareVideo(); }, renderOnce() { events.push('render'); } });
+  const capture = createCapture({ canvas: {}, pixel: { setFixedSize: s => fixed.push(s) }, prepareVideo: () => { events.push('prepare'); prepareVideo(); }, renderOnce() { events.push('render'); }, ...options });
   return { capture, fixed, revoked, events, get stopped() { return stopped; }, get recorder() { return recorder; }, get clicks() { return clicks; } };
 }
+test('stopping during a bridge check settles immediately and ignores late results', async () => {
+  for (const outcome of [true, false, 'reject', 'pending']) {
+    let release, restores = 0, frames = 0, uploads = 0;
+    const bridge = {
+      available: () => new Promise((resolve, reject) => {
+        release = () => outcome === 'reject' ? reject(Error('offline')) : resolve(outcome);
+      }),
+      uploadFrames: async () => { uploads++; return {ok:true}; }
+    };
+    const e = captureEnv({options:{
+      bridge, renderAt: () => frames++, beforeVideo: () => () => restores++
+    }});
+    const start = () => e.capture.startVideo({duration:1/30, filename:'test'});
+    const stopped = start();
+    assert.equal(e.capture.state, 'preparing');
+    e.capture.stopVideo(); e.capture.stopVideo();
+    await assert.rejects(stopped, /中止/);
+    assert.equal(e.capture.state, 'idle');
+    assert.equal(e.fixed.at(-1), null);
+    assert.equal(restores, 1);
+    assert.equal(frames + uploads, 0);
+    assert.ok(!e.events.includes('stream'));
+    bridge.available = async () => true;
+    const retry = start();
+    if (outcome !== 'pending') release();
+    await retry;
+    assert.deepEqual([restores, frames, uploads], [2, 1, 1]);
+    assert.ok(!e.events.includes('stream'));
+  }
+});
+
 test('video first frame is prepared and copied before captureStream, even after PNG',async()=>{
   const e=captureEnv();const png=await e.capture.png('previous');png.dispose();e.events.length=0;
   const video=e.capture.startVideo({duration:6,filename:'loop'});
@@ -118,7 +149,7 @@ test('shared export UI restores pre-recording state after failure and owns only 
   element('help').classList.add('rec-hide');
   let disposed = 0, restores = 0, placed = 0, fail = false, traffic = false;
   const capture = { busy: false, recording: false, png: async () => { if (fail) throw Error('png'); return { filename: 'test.png', url: 'blob:test', dispose() { disposed++; } }; }, startVideo: async () => { throw Error('encoder'); } };
-  const ui = createExportUI({ capture, controls: { marker: {} }, tod, toast: { show() {} }, note: element('note'), bridgeLabel: element('bridge'), panel: element('export'), recordingPanel: element('rec'), recordingTime: element('time'), fileBase: () => 'x', loop: 6, placePanel() { placed++; }, beforeRecord() { const was = traffic; traffic = false; return () => { traffic = was; restores++; }; } });
+  const ui = createExportUI({ capture, controls: { marker: {} }, tod, toast: { show() {} }, note: element('note'), bridgeLabel: element('bridge'), panel: element('export'), recordingPanel: element('rec'), recordingTime: element('time'), fileBase: () => 'x', loop: 6, showPanel(target) { if (target === element('export')) placed++; }, beforeRecord() { const was = traffic; traffic = false; return () => { traffic = was; restores++; }; } });
   await ui.png(); assert.equal(disposed, 0);
   fail = true; await ui.png(); assert.equal(disposed, 0);
   fail = false; await ui.png(); assert.equal(disposed, 1);
@@ -311,4 +342,24 @@ test('capture uses fixed-timestep renderAt over bridge when available and falls 
   } finally {
     globalThis.document = origDoc; globalThis.URL = origURL; globalThis.MediaRecorder = origMR;
   }
+});
+
+test('frame upload failure restores prior fixed size and world state exactly once', async () => {
+  const savedDocument = globalThis.document;
+  const prior = {width:640,height:360};
+  let restored = 0;
+  globalThis.document = { createElement: () => ({
+    getContext: () => ({drawImage() {}}), toBlob: cb => cb(new Blob(['frame']))
+  }) };
+  try {
+    const pixel = {fixedSize:prior, setFixedSize(size) { this.fixedSize = size; }};
+    const capture = createCapture({
+      canvas:{}, pixel, renderAt() {}, renderOnce() {},
+      beforeVideo: () => () => { restored++; assert.equal(pixel.fixedSize,prior); },
+      bridge:{ available: async () => true, uploadFrames: async () => ({ok:false,error:'disk'}) }
+    });
+    await assert.rejects(capture.startVideo({duration:0.1,filename:'test'}),/disk/);
+    assert.equal(restored,1);
+    assert.equal(capture.state,'idle');
+  } finally { globalThis.document = savedDocument; }
 });

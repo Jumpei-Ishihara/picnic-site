@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>川辺のピクニック｜描画の比較</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f4ea;color:#192f30;font:16px/1.65 system-ui,sans-serif}
+main{width:min(1100px,93vw);margin:3rem auto}
+small,footer{font-size:13px;color:#536561}h1{font-size:clamp(1.55rem,4vw,2.5rem);margin:.2em 0 .4em}
+h2{font-size:1.2rem;margin:2rem 0 .4rem}p{margin:.5em 0}figure{margin:0}
+img,video{display:block;width:100%;aspect-ratio:16/9;image-rendering:pixelated;background:#c8d2c8}
+nav{display:flex;flex-wrap:wrap;gap:6px;margin:1rem 0}
+button{font:inherit;font-size:14px;color:inherit;padding:7px 12px;border:1px solid #bec6bb;background:transparent;border-radius:5px;cursor:pointer}
+button[aria-pressed=true]{background:#20594b;color:white;border-color:#20594b}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+figcaption{font-size:.88rem;margin-bottom:.3rem;font-weight:600}
+#note{min-height:3.2em}footer{margin-top:2rem;border-top:1px solid #bec6bb;padding:1rem 0}
+@media(max-width:680px){.pair{grid-template-columns:1fr}main{margin-top:1rem}}
+</style>
+</head>
+<body>
+<main>
+<small>PICNIC SITE　/　2026.12.17</small>
+<h1>川辺のピクニック　描画の比較</h1>
+<p>視点を選ぶと、同じ位置・時刻の更新前後を比較できます。内部解像度は320×180です。</p>
+<nav aria-label="比較する場面"></nav>
+<div class="pair">
+<figure><figcaption>更新前　r160</figcaption><img id="before" alt=""></figure>
+<figure><figcaption>更新後　r187</figcaption><img id="after" alt=""></figure>
+</div>
+<p aria-live="polite" id="note"></p>
+<div class="pair">
+<figure><figcaption>妙典の追加視点　🏞️ ／ 6 キー</figcaption><img src="myoden-autumn-river.png" alt="左に水管橋、右手前にランチが見える妙典の席"></figure>
+<figure><figcaption>妙典の元の席　6秒・180フレーム</figcaption><video controls loop muted playsinline preload="metadata" poster="myoden-autumn-lunch-after.png" src="myoden-loop.mp4"></video></figure>
+</div>
+<h2>水管橋を使った別ページでの描画試験</h2>
+<div class="pair">
+<figure><figcaption>TSL と WebGL2</figcaption><img src="WebGL2.png" alt="WebGL2で描画した橋と川面"></figure>
+<figure><figcaption>TSL と WebGPU</figcaption><img src="WebGPU.png" alt="WebGPUで描画した橋と川面"></figure>
+</div>
+<footer>地形と空中写真は国土地理院のデータを加工。地図データ © OpenStreetMap contributors。撮影はローカルのChromeで実施。試験ページの川床と草は比較用の配置です。</footer>
+</main>
+<script>
+const shots=[
+ ['妙典・昼','myoden-autumn-lunch','食卓の手前で切れていたスープジャーを奥へ移動。トートの持ち手、開口部、補強の帯、保冷バッグのポケットを追加しました。'],
+ ['妙典・夕','myoden-autumn-sunset','格子状に並んでいた雲を風に沿った房に変更。高層住宅には窓枠と日よけ、ベランダの陰を加えました。'],
+ ['妙典・夜','myoden-autumn-night','ランタンからの距離による光の減衰を調整し、シートの手前に色が残るようにしました。'],
+ ['妙典の対岸','myoden-far-autumn-lunch','干潮の河川敷です。対岸の橋の位置や草の配置を維持して、空、食卓、浅瀬を調整しました。'],
+ ['江戸川・横向き','edogawa-autumn-side','席から横を向いた時の保冷バッグと雲の見え方。'],
+ ['なぎさ・秋','nagisa-autumn-lunch','樹冠に凹凸を付け、葉に青緑の陰と黄緑の光を加えました。昼の描画命令は2,556回から1,842回になりました。'],
+ ['なぎさ・冬','nagisa-winter-lunch','落葉した木の枝先に二股の小枝を加え、幹と枝で影の受け方を分けました。']
+];
+const nav=document.querySelector('nav');
+function choose(index){
+ const [label,id,note]=shots[index];
+ for(const side of ['before','after']){
+   const img=document.getElementById(side);
+   img.src=id+'-'+side+'.png';img.alt=label+(side==='before'?'の更新前':'の更新後');
+ }
+ document.getElementById('note').textContent=note;
+ [...nav.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
+}
+shots.forEach(([name],i)=>{
+ const b=document.createElement('button');b.textContent=name;b.onclick=()=>choose(i);nav.append(b);
+});
+choose(0);
+</script>
+</body>
+</html>

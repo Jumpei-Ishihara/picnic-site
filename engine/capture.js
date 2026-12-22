@@ -2,7 +2,7 @@
 // capture when the local export bridge is available and renderAt(t) is provided.
 import { bridgeClient } from './bridge-client.js';
 
-export function createCapture({ canvas, pixel, renderOnce, prepareVideo = () => {}, renderAt = null, fps = 30, bridge = bridgeClient, source = { width: 320, height: 180 }, scale = 4, bitrate = 12_000_000 }) {
+export function createCapture({ canvas, pixel, renderOnce, beforeVideo = () => {}, prepareVideo = () => {}, renderAt = null, fps = 30, bridge = bridgeClient, source = { width: 320, height: 180 }, scale = 4, bitrate = 12_000_000 }) {
   const out = document.createElement('canvas');
   out.width = source.width * scale; out.height = source.height * scale;
   const ctx = out.getContext('2d', { alpha: false });
@@ -28,13 +28,14 @@ export function createCapture({ canvas, pixel, renderOnce, prepareVideo = () => 
 
   async function png(filename) {
     if (state !== 'idle') throw Error('書き出し処理中です');
+    const previous = pixel.fixedSize ?? null;
     state = 'preparing';
     try {
       let blob;
       try {
         pixel.setFixedSize(source); renderOnce(); copyFrame();
         blob = await new Promise((resolve, reject) => out.toBlob(b => b ? resolve(b) : reject(Error('PNGを作れませんでした')), 'image/png'));
-      } finally { pixel.setFixedSize(null); renderOnce(); }
+      } finally { pixel.setFixedSize(previous); renderOnce(); }
       state = 'saving';
       return await save(blob, `${filename}.png`);
     } finally { state = 'idle'; }
@@ -60,43 +61,41 @@ export function createCapture({ canvas, pixel, renderOnce, prepareVideo = () => 
         const blob = await new Promise((resolve, reject) => srcOut.toBlob(b => b ? resolve(b) : reject(Error('フレームを作成できませんでした')), 'image/png'));
         if (cancelled) throw Error('録画を中止しました');
         frames.push(new Uint8Array(await blob.arrayBuffer()));
+        if (cancelled) throw Error('録画を中止しました');
         onProgress(Math.min((k + 1) / fps, duration), duration);
       }
+      if (cancelled) throw Error('録画を中止しました');
       state = 'saving';
       const result = await bridge.uploadFrames(frames, `${filename}.mp4`, fps);
       if (!result.ok) throw Error(result.error || '動画を保存できませんでした');
       return { where: 'downloads', filename: result.filename, downloadFilename: `${filename}.mp4`, mime: result.mime || 'video/mp4', dispose: () => {} };
     } finally {
       rec = null;
-      pixel.setFixedSize(null);
-      try { renderOnce(); } catch { /* ignore restore render errors */ }
-      state = 'idle';
     }
   }
 
   function startRealtimeVideo({ duration, filename, onProgress }) {
     return new Promise((resolve, reject) => {
-      const r = { recorder: null, stream: null, chunks: [], start: 0, duration, onProgress, resolve, reject, finished: false, fixed: false, bytes: 0 };
+      const r = { recorder: null, stream: null, chunks: [], start: 0, duration, onProgress, resolve, reject, finished: false, bytes: 0 };
       function cleanup() {
         rec = null;
         for (const track of r.stream?.getTracks() ?? []) { try { track.stop(); } catch { /* already stopped */ } }
-        if (r.fixed) { r.fixed = false; pixel.setFixedSize(null); }
       }
       r.fail = error => {
         if (r.finished) return;
         r.finished = true;
         try { if (r.recorder?.state === 'recording') r.recorder.stop(); } catch { /* failed encoder */ }
         try { cleanup(); } catch { /* still release the busy state */ }
-        r.chunks.length = 0; state = 'idle'; reject(error instanceof Error ? error : Error('録画に失敗しました'));
+        r.chunks.length = 0; reject(error instanceof Error ? error : Error('録画に失敗しました'));
       };
       try {
         if (!globalThis.MediaRecorder || typeof out.captureStream !== 'function') throw Error('このブラウザでは動画を書き出せません');
         const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(m => MediaRecorder.isTypeSupported(m));
         if (!mime) throw Error('対応する動画形式がありません');
-        r.fixed = true; pixel.setFixedSize(source);
+        pixel.setFixedSize(source);
         // captureStream can emit the existing canvas immediately. Seed it with
         // the prepared first pose rather than a stale PNG or previous recording.
-        prepareVideo(); renderOnce(); copyFrame();
+        prepareVideo(); renderOnce(0); copyFrame();
         r.stream = out.captureStream(60);
         r.recorder = new MediaRecorder(r.stream, { mimeType: mime, videoBitsPerSecond: bitrate });
         r.recorder.ondataavailable = e => {
@@ -115,7 +114,7 @@ export function createCapture({ canvas, pixel, renderOnce, prepareVideo = () => 
             const blob = new Blob(r.chunks, { type: nativeMime });
             resolve(await save(blob, `${filename}.${nativeMime === 'video/mp4' ? 'mp4' : 'webm'}`));
           } catch (error) { reject(error); }
-          finally { r.chunks.length = 0; state = 'idle'; }
+          finally { r.chunks.length = 0; }
         };
         rec = r; r.start = performance.now(); r.recorder.start(100);
         // A synchronous error event may already have completed the operation.
@@ -124,21 +123,40 @@ export function createCapture({ canvas, pixel, renderOnce, prepareVideo = () => 
     });
   }
 
-  function startVideo({ duration, filename, onProgress = () => {} }) {
-    if (state !== 'idle') return Promise.reject(Error('書き出し処理中です'));
-    if (!Number.isFinite(duration) || duration <= 0 || duration > 60) return Promise.reject(Error('録画時間が範囲外です'));
+  async function startVideo({ duration, filename, onProgress = () => {} }) {
+    if (state !== 'idle') throw Error('書き出し処理中です');
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 60) throw Error('録画時間が範囲外です');
+    const previous = pixel.fixedSize ?? null;
     state = 'preparing';
-    if (typeof renderAt === 'function') {
-      return Promise.resolve(bridge.available()).then(ok => {
-        if (ok) return recordFixedTimestep({ duration, filename, onProgress });
-        return startRealtimeVideo({ duration, filename, onProgress });
-      }, () => startRealtimeVideo({ duration, filename, onProgress }));
+    let restore;
+    try {
+      restore = beforeVideo();
+      let fixed = false;
+      if (typeof renderAt === 'function') {
+        // A late health response must never restart a stopped attempt.
+        let cancelled = false;
+        const stop = new Promise(resolve => {
+          rec = { cancel() { cancelled = true; resolve(false); } };
+        });
+        try { fixed = await Promise.race([bridge.available(), stop]); }
+        catch { /* native recorder */ }
+        if (cancelled) throw Error('録画を中止しました');
+      }
+      return await (fixed ? recordFixedTimestep : startRealtimeVideo)({ duration, filename, onProgress });
+    } finally {
+      rec = null;
+      state = 'idle';
+      try { pixel.setFixedSize(previous); }
+      finally { if (restore) restore(); else renderOnce(); }
     }
-    return startRealtimeVideo({ duration, filename, onProgress });
   }
 
   return {
     png, startVideo, bridgeAvailable, save,
+    preview(active) {
+      pixel.setPreviewSize(active ? source : null);
+      if (state === 'idle') renderOnce();
+    },
     get state() { return state; },
     get busy() { return state !== 'idle'; },
     get recording() { return state === 'recording'; },
@@ -154,6 +172,7 @@ export function createCapture({ canvas, pixel, renderOnce, prepareVideo = () => 
       } catch (error) { r.fail(error); }
     },
     stopVideo() {
+      if (state === 'saving') return;
       const r = rec;
       if (r?.cancel) { r.cancel(); return; }
       if (r?.recorder?.state === 'recording') { try { r.recorder.stop(); } catch (e) { r.fail(e); } }

@@ -5,7 +5,7 @@
 - **川辺のピクニック**（`picnic.html`）：木陰でピクニックをする川辺。光・水面・木漏れ日の表現が主役。PNG とループ動画を書き出せる。
 - **江戸川のピクニック**（`edogawa.html`）：市川の江戸川河川敷を、国土地理院の標高・空中写真と OpenStreetMap から再現した場面。PNG とループ動画を書き出せる。設計と記録は [docs/EDOGAWA_DESIGN.md](docs/EDOGAWA_DESIGN.md)。
 - **なぎさ公園のピクニック**（`nagisa.html`）：江戸川区 南葛西の なぎさ公園を同じ作り方で再現。展望の丘・木漏れ日・旧江戸川の河口・葛西臨海公園の大観覧車・魔法の文学館のカフェ・柵の中を周回するポニー・ツツジ山と遊具広場。舞浜のシンデレラ城・火山、葛西臨海水族園のドーム、東京ゲートブリッジも実際の位置に。記録は [docs/NAGISA_DESIGN.md](docs/NAGISA_DESIGN.md)。
-- **妙典の岸のピクニック**（`myoden.html`）：江戸川の逆側、市川市 妙典の堤防。360° 写真の位置から作った場面。記録は [docs/MYODEN_DESIGN.md](docs/MYODEN_DESIGN.md)。
+- **妙典の岸のピクニック**（`myoden.html`）：江戸川の逆側、市川市 妙典の堤防。360° 写真の位置から作った場面。元の席で 🏞️ または 6 キーを押すと橋とランチを見渡せます。記録は [docs/MYODEN_DESIGN.md](docs/MYODEN_DESIGN.md)。
 - **妙典の対岸のピクニック**（`myoden-far.html`）：妙典の真向かい、市川市 田尻の堤防。干潮・満ち潮を選べる。調査と記録は [docs/MYODEN_FAR_DESIGN.md](docs/MYODEN_FAR_DESIGN.md)。
 - すべての場面で季節（🌸 春・🌻 夏・🍁 秋・❄️ 冬）を選べる（⚙️ の「季節」）。草木の色、日の出・日の入りと太陽の高さ、空の霞、生き物が変わる。
 - すべてのピクニックの場面で、レジャーシートと持ち物は同じ（`engine/picnic-set.js`。季節で飲み物と小物が変わる）。レジャーシートと持ち物（拠点）は好きな場所へ移せる（⚙️ の「拠点」か B キー。場所はブラウザに覚える）。
@@ -18,6 +18,16 @@
 
 Web で見る（GitHub Pages）：https://jumpei-ishihara.github.io/picnic-site/ （公開後）
 
+## 3Dシーンの設計と検証
+
+[詳細設計と実装計画](docs/IMPLEMENTATION_PLAN.md) ／ [検証結果](docs/SCENE_VALIDATION.md) ／ [更新前後の画像と6秒動画](docs/scene-validation/index.html)
+
+[操作・撮影・読み込みの7項目と検証結果](docs/SCENE_IMPROVEMENT_PLAN.md)
+
+妙典の🏞️は選択時に画面が縦なら橋と食卓を収める構図になります。ドット絵のピクニック5場面では、⚙️ で深夜までの時刻を選べます。📷 を開くと保存する範囲を16:9で確認できます。構図を調整するには一度パネルを閉じてください。
+
+Viteで開発する場合はNode.js 22.12以上の22系または24系で `npm ci`、`npm run dev` の順に実行します。配信用の `npm run build` は `dist/` を生成します。Three.jsの変更後は `python3 tools/real/preload.py` で直配信の指定を同期します。
+
 ## 起動
 
 ES モジュールを使うので、ローカルサーバー経由で開きます。
@@ -26,7 +36,7 @@ ES モジュールを使うので、ローカルサーバー経由で開きま�
 cd ~/picnic-site && python3 -m http.server 8790
 ```
 
-ブラウザで http://localhost:8790/ を開きます（入口ページから4つの場面へ）。
+ブラウザで http://localhost:8790/ を開きます（入口ページで地点を選択）。
 
 書き出したファイルを ~/Downloads に直接保存したいときは、別のターミナルで次を起動しておきます（起動していなければブラウザのダウンロードとして保存されます）。
 
@@ -66,8 +76,8 @@ cd ~/picnic-site && node tools/export_server.js
 
 - 新しめのブラウザ（WebGL2 対応。Chrome で動作確認）
 - Python 3（ローカルサーバー用）
-- 書き出しを ~/Downloads に保存する場合のみ：Node.js と ffmpeg
-- `three@0.160.0` は CDN（jsdelivr）から読み込むので、初回はネット接続が必要
+- ビルドにはNode.js、保存ブリッジでの動画変換にはffmpegが必要です
+- Pythonでソースを直配信する場合、Three.jsの取得には初回にネット接続が必要です
 
 ## ライセンスと出典
 
@@ -76,5 +86,5 @@ cd ~/picnic-site && node tools/export_server.js
   - 地形・地面の種類（江戸川・なぎさ公園）：国土地理院 基盤地図情報 数値標高モデル（DEM5A）・シームレス空中写真を加工して作成（[国土地理院コンテンツ利用規約](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html)）。
   - ランドマーク・野球場・送電線など：© OpenStreetMap contributors。`scenes/*/scene.json` は OpenStreetMap から作った派生データベースで、[ODbL](https://opendatacommons.org/licenses/odbl/) で提供します。
   - 詳しくは [scenes/edogawa/ATTRIBUTION.md](scenes/edogawa/ATTRIBUTION.md)。
-- `three@0.160.0`（MIT）は CDN から読み込んでいます（同梱していません）。
+- `three@0.187.0`（MIT）は直配信時にCDNから読み込み、Viteビルドでは同梱します。配信物の `three-LICENSE.txt` にライセンスを収録しています。
 - 地理データの元データ（`tools/geo/cache/`）はリポジトリに含めていません。`python3 tools/geo/fetch_data.py` で取り直せます。

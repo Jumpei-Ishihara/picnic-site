@@ -1,0 +1,37 @@
+--- a/engine/worker-task.js
++++ b/engine/worker-task.js
+@@ -1,9 +1,9 @@
+ // The catch is outside the Promise executor: constructor/postMessage errors become rejections.
+-export async function runWorkerTask({ url, job, fallback, apply = value => value, timeoutMs = 30000 }) {
++export async function runWorkerTask({ url, createWorker, job, fallback, apply = value => value, timeoutMs = 30000 }) {
+   let worker, timer;
+   try {
+     return await new Promise((resolve, reject) => {
+-      worker = new Worker(url, { type: 'module' });
++      worker = createWorker ? createWorker() : new Worker(url, { type: 'module' });
+       worker.onmessage = e => { try { resolve(apply(e.data)); } catch (error) { reject(error); } };
+       worker.onerror = e => { e.preventDefault?.(); reject(Error('worker failed')); };
+       worker.onmessageerror = () => reject(Error('worker message failed'));
+--- a/engine/terrain.js
++++ b/engine/terrain.js
+@@ -268,7 +268,8 @@
+   const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
+   const parts = Array.from({ length: n }, (_, i) => [Math.floor(H * i / n), Math.floor(H * (i + 1) / n)]);
+   const ready = Promise.all(parts.map(rows => runWorkerTask({
+-    url: new URL('./terrain-bake-worker.js', import.meta.url), job: { ...job, rows },
++    createWorker: () => new Worker(new URL('./terrain-bake-worker.js', import.meta.url), { type: 'module' }),
++    job: { ...job, rows },
+     fallback: bakeGroundPixels, apply: put
+   }))).then(() => { tex.needsUpdate = true; });
+   // Scene assembly awaits ready later. Observe early rejection now while keeping
+--- a/real/js/terrain.js
++++ b/real/js/terrain.js
+@@ -67,4 +67,7 @@
+ // 形を作る：Web Worker が使えればそこで（メインのスレッドはほかの組み立てを進められる）、だめならここで
+ function buildMeshes(job) {
+-  return runWorkerTask({ url: new URL('./terrain-worker.js', import.meta.url), job, fallback: buildTerrainMeshes });
++  return runWorkerTask({
++    createWorker: () => new Worker(new URL('./terrain-worker.js', import.meta.url), { type: 'module' }),
++    job, fallback: buildTerrainMeshes
++  });
+ }

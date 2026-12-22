@@ -14,10 +14,9 @@ const out = path.resolve(__dirname, '../docs/lighting-validation');
       page.on('console',m=>{if(m.type()==='error' && /shader|WebGL|GLSL/i.test(m.text())) errors.push(m.text());});
       // Optional exact-version local copy makes CDN availability independent of rendering checks.
       if (process.env.THREE_LOCAL) {
-        const source=fs.readFileSync(process.env.THREE_LOCAL,'utf8');
         await page.setRequestInterception(true);
-        page.on('request',r=>r.url()==='https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js'
-          ? r.respond({status:200,contentType:'application/javascript',headers:{'access-control-allow-origin':'*'},body:source}) : r.continue());
+        page.on('request',r=>require('./local-three.cjs').matches(r.url())
+          ? require('./local-three.cjs').respond(r) : r.continue());
       }
       await page.evaluateOnNewDocument(()=>{ window.requestAnimationFrame=()=>0; });
       await page.goto(`http://127.0.0.1:8790/${name}.html?season=summer#debug`,{waitUntil:'networkidle0',timeout:120000});

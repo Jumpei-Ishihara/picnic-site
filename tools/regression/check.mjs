@@ -1,0 +1,468 @@
+const params = new URLSearchParams(location.search);
+const baseline = params.has('baseline');
+const full = params.has('full');
+const pages = { myoden:'__myoden', 'myoden-far':'__myodenfar', edogawa:'__edo', nagisa:'__nagisa' };
+const send = (body, suffix = '') => fetch(location.pathname + '?' + suffix, { method:'POST', body });
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+function check(ok, reason) { if (!ok) throw Error(reason); }
+window.instrument = w => {
+  const stats = w.stats = { jobs:0, responses:0, failures:0, errors:[] };
+  const original = w.fetch.bind(w);
+  w.fetch = (url, options) => {
+    if (typeof url === 'string' && url.startsWith('http://127.0.0.1:18923/')) {
+      if (!params.has('bridge') || (stats.native && url.endsWith('/health'))) return Promise.reject(Error('no bridge'));
+      url = url.replace('http://127.0.0.1:18923', params.get('bridge'));
+    }
+    if (params.has('delay') && /(?:^|\/)scenes\/[^/]+\/[^/]+\.webp$/.test(url)) {
+      const requests = stats.terrain ??= [];
+      const request = { start:performance.now() };
+      requests.push(request);
+      return wait(100).then(() => original(url, options)).then(response => {
+        request.end = performance.now();
+        return response;
+      });
+    }
+    return original(url, options);
+  };
+  w.Worker = class extends w.Worker {
+    constructor(...args) {
+      stats.jobs++;
+      if (w.location.search.includes('failWorker')) { stats.failures++; throw Error('forced fallback'); }
+      super(...args);
+      this.addEventListener('message', () => stats.responses++);
+      this.addEventListener('error', () => stats.failures++);
+    }
+  };
+  w.console.error = (...args) => stats.errors.push(args.join(' ').slice(0, 500));
+  w.addEventListener('error', e => { if (e.message) stats.errors.push(e.message); });
+  w.addEventListener('unhandledrejection', e => stats.errors.push(String(e.reason)));
+  if (!w.location.pathname.includes('/real/') && !params.has('lab') && !params.has('live')) w.requestAnimationFrame = () => 0;
+};
+async function exportsTest(a,s) {
+  a.setView('lunch');
+  a.setHour(12);
+  a.setElapsed(1.25);
+  a.life.traffic.enabled = true;
+  const verify = () => check(!a.capture.busy && a.clock.elapsed === 1.25 && a.life.traffic.enabled &&
+    a.pixel.fixedSize?.width === 320, 'capture state was not restored');
+  const png = await a.capture.png('still');
+  check(png.where === 'downloads','PNG bridge'); png.dispose(); verify();
+  let cancelled = false;
+  try {
+    await a.capture.startVideo({duration:6, filename:'cancel', onProgress:() => a.capture.stopVideo()});
+  } catch (e) { cancelled = /中止/.test(e.message); }
+  check(cancelled, 'cancel'); verify();
+  const video = await a.capture.startVideo({duration:6, filename:'fixed'});
+  check(video.where === 'downloads','frames'); verify();
+  s.native = true;
+  const tick = setInterval(() => a.step(1/30), 33);
+  try {
+    const native = await a.capture.startVideo({duration:1, filename:'native'});
+    check(native.where === 'downloads' && native.sourceMime.startsWith('video/'), 'MediaRecorder');
+    native.dispose(); verify();
+  } finally { clearInterval(tick); }
+}
+const originals = {};
+async function measure(gl, draw) {
+  const ext = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+  const cpu = [], gpu = [];
+  for (let i = 0; i < 12; i++) draw(i / 30);
+  for (let batch = 0; batch < 6; batch++) {
+    const queries = [];
+    for (let i = 0; i < 10; i++) {
+      if (ext) {
+        const query = gl.createQuery();
+        queries.push(query);
+        gl.beginQuery(ext.TIME_ELAPSED_EXT, query);
+      }
+      const start = performance.now();
+      draw((batch * 10 + i) / 30);
+      cpu.push(performance.now() - start);
+      if (ext) gl.endQuery(ext.TIME_ELAPSED_EXT);
+    }
+    gl.flush();
+    if (ext) {
+      for (let i=0; i<200 && !gl.getQueryParameter(queries.at(-1), gl.QUERY_RESULT_AVAILABLE); i++) await wait(10);
+      const valid = !gl.getParameter(ext.GPU_DISJOINT_EXT);
+      for (const query of queries) {
+        if (valid && gl.getQueryParameter(query, gl.QUERY_RESULT_AVAILABLE)) gpu.push(gl.getQueryParameter(query, gl.QUERY_RESULT) / 1e6);
+        gl.deleteQuery(query);
+      }
+    } else await wait(20);
+  }
+  function stats(a) {
+    a.sort((a,b) => a-b);
+    return a.length ? [a.length, a[Math.ceil(a.length*.5)-1], a[Math.ceil(a.length*.95)-1]] : null;
+  }
+  return {cpu:stats(cpu), gpu:stats(gpu)};
+}
+async function interactions(frame, w, a, name) {
+  const el = id => w.document.getElementById(id);
+  function key(target, code, options = {}) {
+    return target.dispatchEvent(new w.KeyboardEvent('keydown', {code, bubbles:true, cancelable:true, ...options}));
+  }
+  const pose = () => [a.player.x, a.player.z, a.player.yaw, a.controls.eye, a.sitting, a.base.isHome].join('/');
+  const sizes = [[320,568],[390,844],[568,320],[844,390]];
+  async function resize(width, height) {
+    frame.width = width;
+    frame.height = height;
+    await wait(80);
+  }
+  function panel(node, bottom) {
+    const rect = node.getBoundingClientRect();
+    const label = name + ' ' + node.id + ' ' + w.innerWidth + '×' + w.innerHeight;
+    check(rect.height > 0 && rect.top >= 0 && rect.bottom <= bottom, label + ' bounds ' + rect.top);
+    check(node.scrollWidth <= node.clientWidth, label + ' horizontal overflow');
+    if (node.scrollHeight > node.clientHeight)
+      check(['auto','scroll'].includes(w.getComputedStyle(node).overflowY), label + ' scrolling disabled');
+    node.scrollTop = node.scrollHeight;
+    check(node.scrollHeight - node.clientHeight - node.scrollTop <= 1, label + ' cannot scroll');
+    node.scrollTop = 0;
+  }
+  for (const size of sizes) {
+    await resize(...size);
+    panel(el('start').querySelector('.card'), w.innerHeight);
+  }
+  if (name === 'town_3d') return;
+  el(name === 'picnic' ? 's-sit' : 's-lunch').click();
+  if (name === 'myoden') {
+    const matches = (bearing, pitch) => Math.abs(a.player.yaw - a.sunPath.yawOfBearing(bearing)) < 1e-6 &&
+      Math.abs(a.player.pitch - pitch * Math.PI / 180) < 1e-6;
+    await resize(390, 844);
+    a.life.traffic.enabled = a.tod.auto = false;
+    a.setHour(12);
+    a.setElapsed(0);
+    a.step(0);
+    const { x, z } = a.player;
+    el('v-riverside').click();
+    a.step(0); a.step(0);
+    check(matches(68, -9) && a.controls.eye === .75 && a.player.x === x && a.player.z === z &&
+      a.tod.hour === 12, 'portrait A ' + pose());
+    if (params.has('save')) {
+      const image = await new Promise(resolve => a.pixel.renderer.domElement.toBlob(resolve));
+      await send(image, 'file=portrait.png');
+    }
+    a.player.yaw += .4;
+    const yaw = a.player.yaw;
+    await resize(568, 320);
+    check(a.player.yaw === yaw, 'rotation changed yaw');
+    key(w, 'Digit6');
+    check(matches(75, -11), 'landscape');
+    await resize(390, 844);
+    key(w, 'Digit6');
+    check(matches(68, -9), 'portrait shortcut');
+    const home = a.base.pose;
+    a.base.moveTo(x + 2, z, home.yaw + .5, {force:true});
+    a.setView('lunch');
+    const moved = pose();
+    key(w, 'Digit6');
+    check(el('v-riverside').disabled && pose() === moved, 'relocated camp');
+    a.base.reset();
+    a.setView('lunch');
+  }
+  el('o-more').click();
+  for (const size of sizes) {
+    await resize(...size);
+    for (const button of el('bar').querySelectorAll('button')) {
+      const r = button.getBoundingClientRect();
+      check(r.left >= 0 && r.right <= w.innerWidth, name + ' ' + button.id + ' overflow');
+    }
+    panel(el('menu'), el('bar').getBoundingClientRect().top);
+    check(el('time').getBoundingClientRect().top >= 0, name + ' time clipped');
+  }
+  a.step?.(0);
+  const before = pose();
+  const input = el('time');
+  if (a.capture) {
+    check(+input.min === 0 && +input.max === 24 && +input.step === .05, 'day range');
+    for (const [hour, label] of [[4.65, '04:39'], [24, '00:00'], [21, '21:00']]) {
+      input.value = hour;
+      input.dispatchEvent(new w.Event('input'));
+      a.step(0);
+      check(a.tod.hour === hour % 24 || Math.abs(a.tod.hour - hour) < 1e-10, 'hour input');
+      check(el('time-label').textContent === label, name + ' time ' + label);
+    }
+  } else check(+input.min === 4.5 && +input.max === 20, name + ' daylight range');
+  input.focus();
+  check(key(el('time'), 'ArrowRight') && !a.controls.keys.ArrowRight, name + ' slider hijacked');
+  for (let i = 0; i < 5; i++) a.step?.(.05);
+  w.dispatchEvent(new w.KeyboardEvent('keyup', {code:'ArrowRight'}));
+  for (const code of ['Digit6','Digit2','KeyP','KeyR','KeyB']) key(w, code, {metaKey:true});
+  check(before === pose() && !a.capture?.busy, name + ' shortcut changed scene ' + before + ' ' + pose());
+  key(el('time'), 'Escape');
+  check(el('menu').classList.contains('hidden'), name + ' escape failed');
+  key(w, 'KeyW', {shiftKey:true});
+  check(a.controls.keys.KeyW, name + ' movement blocked');
+  w.dispatchEvent(new w.KeyboardEvent('keyup', {code:'KeyW'}));
+  check(!a.controls.keys.KeyW, name + ' stuck key');
+  if (!a.capture) return;
+
+  await resize(390, 844);
+  const view = el('view');
+  const geometry = () => [view.width, view.height, a.camera.aspect, a.camera.fov].join('/');
+  const normal = geometry(), elapsed = a.clock?.elapsed;
+  el('a-export').click();
+  check(el('x-preview').contains(view) && view.width === 320 && view.height === 180 &&
+    a.camera.aspect === 16/9 && a.clock?.elapsed === elapsed, name + ' preview projection');
+
+  // Save through the real PNG path with an in-memory bridge, then compare all output pixels.
+  const scratch = w.document.createElement('canvas');
+  scratch.width = 1280; scratch.height = 720;
+  const ctx = scratch.getContext('2d', {willReadFrequently:true});
+  ctx.imageSmoothingEnabled = false;
+  const read = image => {
+    ctx.drawImage(image, 0, 0, 1280, 720);
+    return ctx.getImageData(0, 0, 1280, 720).data;
+  };
+  const expected = read(view);
+  let blob, filename;
+  const fetch = w.fetch;
+  w.fetch = async (url, options) => {
+    if (url.endsWith('/session')) return w.Response.json({protocol:2, token:'test'});
+    if (url.includes('/save-blob?')) {
+      filename = new URL(url).searchParams.get('filename');
+      blob = options.body;
+      return w.Response.json({ok:true, filename, mime:'image/png'});
+    }
+    return fetch(url, options);
+  };
+  try { await a.exportPNG(); } finally { w.fetch = fetch; }
+  check(blob && filename.includes('_2100_'), name + ' PNG time ' + filename);
+  const saved = await w.createImageBitmap(blob);
+  const actual = read(saved);
+  check(saved.width === 1280 && saved.height === 720 && actual.every((v,i) => v === expected[i]),
+    name + ' PNG differs from preview');
+  saved.close();
+  check(a.clock?.elapsed === elapsed && el('x-preview').contains(view), 'preview after save');
+  for (const size of sizes) {
+    await resize(...size);
+    panel(el('export'), el('bar').getBoundingClientRect().top);
+    const rect = view.getBoundingClientRect();
+    check(rect.width > 0 && Math.abs(rect.width - rect.height * 16 / 9) < 1, 'preview stretched');
+  }
+  await resize(390, 844);
+  el('o-more').click();
+  check(geometry() === normal && !el('export').contains(view), name + ' menu restoration');
+  el('a-export').click();
+  el('x-close').click();
+  check(geometry() === normal && !a.pixel.fixedSize, name + ' close restoration');
+  el('a-export').click();
+  key(w, 'Escape');
+  check(geometry() === normal && el('export').classList.contains('hidden'), name + ' escape restoration');
+  if (name === 'myoden') {
+    // Touch on each half independently, then cancel one finger while looking around.
+    const touch = (type, pointerId, clientX, clientY) => view.dispatchEvent(new w.PointerEvent(type,
+      {pointerType:'touch', pointerId, clientX, clientY, bubbles:true, cancelable:true}));
+    const {yaw, x, z} = a.player;
+    touch('pointerdown', 10, 90, 400);
+    touch('pointerdown', 11, 280, 400);
+    touch('pointermove', 10, 90, 350);
+    touch('pointermove', 11, 320, 400);
+    a.step(.05);
+    check(Math.hypot(a.player.x-x, a.player.z-z) > .05 && a.player.yaw !== yaw, 'dual touch');
+    touch('pointercancel', 10, 90, 350);
+    touch('pointerup', 11, 320, 400);
+    a.step(.05);
+    check(!a.controls.movedDistance && !el('joy').classList.contains('active'), 'touch cancel');
+  }
+}
+
+async function run(name, quality = 'medium', season = 'autumn', fail = false, tide = 'low') {
+  const real = name.startsWith('real/');
+  const key = real ? '__real' : pages[name] || (name === 'picnic' ? '__picnic' : '__town');
+  const frame = document.createElement('iframe');
+  frame.width = params.has('interaction') ? 390 : 1280;
+  frame.height = params.has('interaction') ? 844 : 720;
+  frame.src = '/picnic-site/' + name + '.html?debug&tide=' + tide + '&quality=' + quality + '&season=' + season + (fail ? '&failWorker' : '') + '#debug';
+  document.body.append(frame);
+  const w = frame.contentWindow;
+  const label = [name, real ? quality : season, fail ? 'fallback' : tide === 'high' ? tide : ''].join(' ');
+  try {
+    for (let i = 0; i < 900 && !w[key] && !w.stats?.errors.length; i++) await wait(50);
+    const a = w[key], s = w.stats;
+    check(a, label + JSON.stringify(s) + w.document.body.innerText.slice(0, 180));
+    const renderer = real ? a.renderer : a.pixel?.renderer;
+    if (real) renderer.setAnimationLoop(null);
+    const gl = renderer?.getContext() || w.document.querySelector('canvas').getContext('webgl2');
+    const result = { label, ...s };
+    if (real || pages[name]) {
+      check(a.THREE.REVISION === params.get('revision'), 'wrong revision');
+      check(s.jobs > 0 && (baseline || (fail ? s.failures : s.responses) === s.jobs), label + JSON.stringify(s));
+    }
+    if (params.has('interaction')) {
+      await interactions(frame, w, a, name);
+      check(!s.errors.length && !gl.getError(), label + JSON.stringify(s));
+      await send(label + ' interactions passed');
+      return;
+    }
+    if (pages[name]) {
+      if (params.has('delay')) {
+        const loads = s.terrain;
+        check(loads?.length === (name === 'nagisa' ? 4 : 5) &&
+          Math.max(...loads.map(r => r.start)) < Math.min(...loads.map(r => r.end)), name + ' terrain requests ' + JSON.stringify(loads));
+        result.terrain = Math.round(Math.max(...loads.map(r => r.end)) - loads[0].start);
+      }
+      if (name === 'myoden-far') check(a.TIDE === tide,'tide');
+      a.pixel.setFixedSize({width:320, height:180});
+      a.life.traffic.enabled = a.tod.auto = false;
+      const draw = (t = 0) => { a.setElapsed(t); a.step(0); };
+      const read = () => {
+        const data = new Uint8Array(320 * 180 * 4);
+        gl.readPixels(0, 0, 320, 180, gl.RGBA, gl.UNSIGNED_BYTE, data);
+        check(data.some((v, i) => i % 4 === 0 && v !== data[0]), 'empty frame');
+        return data;
+      };
+      const save = async view => {
+        if (params.has('save') && !fail) {
+          const blob = await new Promise(resolve => renderer.domElement.toBlob(resolve));
+          await send(blob, 'file=' + name + '-' + season + (tide === 'high' ? '-high-' : '-') + view + '.png');
+        }
+      };
+      const info = renderer.info;
+      info.autoReset = false;
+      for (const view of full && !fail ? ['lunch','sunset','night'] : ['lunch']) {
+        a.setView(view === 'night' ? 'lunch' : view);
+        if (view !== 'sunset') a.setHour(view === 'night' ? 21 : 12);
+        a.controls.settle(); a.pixel.setOutline(true);
+        draw(); draw(); info.reset(); draw();
+        result[view] = info.render.calls;
+        const pix = read();
+        if (fail) check(pix.every((v,i) => v === originals[name][i]), 'fallback differs');
+        else if (view === 'lunch') originals[name] = pix;
+        await save(view);
+        if (view === 'lunch' && !fail && params.has('isolate')) {
+          const volume = a.pixel.setVolumetric;
+          a.pixel.setVolumetric = () => { a.pixel.uniforms.uVol.value = 0; };
+          draw(); await save('noVolume');
+          a.sun.castShadow = false;
+          draw(); draw(); await save('noShadow');
+          a.sun.castShadow = true;
+          a.pixel.setVolumetric = volume;
+          draw(); draw();
+        }
+        draw(6); const readback = read();
+        check(pix.every((v,i) => v === readback[i]), 'loop differs ' + label + view);
+        a.pixel.setOutline(false); info.reset(); draw();
+        result[view + 'Off'] = info.render.calls;
+        await save(view + 'Off');
+        if (!baseline) check(result[view + 'Off'] < result[view], 'normal pass still rendered');
+        if (view === 'lunch' && !fail && params.has('perf')) {
+          a.pixel.setOutline(true);
+          result.ms = await measure(gl, draw);
+        }
+      }
+      if (full && !fail) {
+        a.pixel.setOutline(true); a.setView('lunch'); a.setHour(12);
+        a.player.yaw += 0.6; draw(); await save('side');
+        if (!a.started) a.begin('lunch');
+        a.player.yaw += 0.6;
+        const x = a.player.x, z = a.player.z;
+        a.controls.keys.KeyW = true;
+        for (let i=0; i<20; i++) a.step(0.05);
+        a.controls.keys.KeyW = false;
+        draw(); await save('walk');
+        check(Math.hypot(a.player.x-x, a.player.z-z) > 0.15, 'walk failed ' + name);
+        if (name === 'nagisa') {
+          a.setView('pony'); a.setHour(10.75); draw(1); await save('pony');
+        }
+        if (name === 'myoden' && w.document.getElementById('v-riverside')) {
+          a.setView('riverside'); draw(); await save('river');
+          check(Math.abs(a.player.pitch + 11*Math.PI/180) < 1e-6 && a.tod.hour === 12, 'river pose');
+          const {x,z,yaw} = a.base.pose;
+          a.base.moveTo(x+2,z,yaw+0.5,{force:true});
+          a.setView('lunch');
+          const movedYaw = a.player.yaw;
+          a.setView('riverside');
+          check(a.player.yaw === movedYaw && w.document.getElementById('v-riverside').disabled, 'camp override');
+          a.base.reset();
+          for (const width of [320,390]) {
+            frame.width = width; frame.height = 844;
+            await wait(55);
+            const box = w.document.getElementById('bar').getBoundingClientRect();
+            check(box.width > 0 && box.left >= 0 && box.right <= width, 'dock overflow ' + width);
+          }
+          frame.width = 1280; frame.height = 720;
+        }
+      }
+      if (!fail && name === 'myoden' && season === 'autumn' && params.has('export')) await exportsTest(a,s);
+    } else if (!real) a.step(0);
+    else renderer.render(a.scene, a.camera);
+    check(!gl.getError() && !gl.isContextLost() && !s.errors.length, label + ' GL ' + JSON.stringify(s));
+    await send(JSON.stringify(result));
+  } finally { frame.remove(); }
+}
+// Run with the actual animation loop and click the same controls as a visitor.
+async function liveTest() {
+  const f = document.createElement('iframe');
+  f.width = 1280; f.height = 720;
+  f.src = '/picnic-site/myoden.html?season=autumn#debug';
+  document.body.append(f);
+  const w = f.contentWindow;
+  async function until(ready, name) {
+    for (let i=0; i<600 && !ready() && !w.stats?.errors.length; i++) await wait(50);
+    check(ready() && !w.stats.errors.length, name + JSON.stringify(w.stats));
+  }
+  await until(() => w.__myoden?.clock.elapsed > 0.1, 'animation');
+  const a = w.__myoden, el = id => w.document.getElementById(id);
+  el('s-lunch').click();
+  el('v-riverside').click();
+  await until(() => a.started && el('v-riverside').classList.contains('on'), 'view button');
+  w.dispatchEvent(new w.KeyboardEvent('keydown', {code:'Digit1'}));
+  await until(() => el('v-lunch').classList.contains('on'), 'shortcut');
+  const enabled = a.life.traffic.enabled;
+  const normal = a.pixel.size;
+  el('a-export').click();
+  const fetch = w.fetch;
+  let release;
+  w.fetch = (url, options) => String(url).endsWith('/health')
+    ? new Promise(resolve => { release = resolve; }) : fetch(url, options);
+  el('x-v1').click();
+  check(release && a.capture.state === 'preparing', 'health was not pending');
+  el('rec-stop').click();
+  await until(() => !a.capture.busy && !el('x-v1').disabled, 'stop during preparation');
+  w.fetch = fetch;
+  release(w.Response.json({protocol:2, ok:true}));
+  await wait(80);
+  check(!a.capture.busy && a.life.traffic.enabled === enabled && !a.pixel.fixedSize, 'late bridge response');
+  el('x-v1').click();
+  await until(() => a.capture.recording, 'start recording');
+  const before = a.clock.elapsed;
+  el('rec-stop').click();
+  await until(() => !a.capture.busy && el('rec').classList.contains('hidden'), 'cancel recording');
+  await until(() => a.clock.elapsed > before && !el('bar').classList.contains('rec-hide'), 'resume');
+  check(a.life.traffic.enabled === enabled && !a.pixel.fixedSize && !el('x-png').disabled, 'restore after cancel');
+  check(el('x-preview').contains(el('view')) && a.pixel.size.width === 320, 'preview after recording');
+  el('x-close').click();
+  check(a.pixel.size.width === normal.width && a.pixel.size.height === normal.height &&
+    el('view').parentNode === w.document.body, 'restore full screen after cancel');
+  f.remove();
+  await send('live UI and clock restored');
+}
+async function labTest() {
+  const f = document.createElement('iframe');
+  f.src = '/picnic-site/dev/water-lab.html';
+  document.body.append(f);
+  const w = f.contentWindow;
+  for (let i=0; i<600 && !w.labResults && !w.stats?.errors.length; i++) await wait(50);
+  check(w.labResults && !w.stats.errors.length,JSON.stringify(w.stats));
+  await send(JSON.stringify(w.labResults));
+  for (const canvas of w.document.querySelectorAll('canvas')) {
+    const png = await new Promise(resolve => canvas.toBlob(resolve));
+    await send(png,'file=' + canvas.parentElement.textContent.trim() + '.png');
+  }
+}
+try {
+  if (params.has('lab')) await labTest();
+  if (params.has('live')) await liveTest();
+  const names = params.has('lab') || params.has('live') ? [] : (params.get('pages') || null)?.split(',') || [...Object.keys(pages), 'real/myoden', 'real/nagisa', 'real/edogawa', 'picnic', 'town_3d'];
+  for (const name of names) {
+    await run(name);
+    if (params.has('interaction')) continue;
+    if (full && name.startsWith('real/')) { await run(name,'low'); await run(name,'high'); }
+    if (full && name === 'nagisa') await run(name, 'medium', 'winter');
+    if (!baseline && name === 'myoden') await run(name,'medium','autumn',true);
+    if (full && name === 'myoden') await run(name, 'medium', 'summer');
+    if (full && name === 'myoden-far') await run(name, 'medium', 'autumn', false, 'high');
+  }
+  await send('PASS', 'done');
+} catch (e) { await send(String(e) + ' ' + e.stack, 'done'); }

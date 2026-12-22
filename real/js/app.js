@@ -1,3 +1,6 @@
+import { loadSite, validateSite } from '../../engine/site.js';
+import { createSitePlayer } from '../../engine/site-player.js';
+import { createFrameClock, lanternDusk } from '../../engine/frame-clock.js';
 // 写実版の場面に共通の組み立て：描画・空と太陽・地形・水面・草・木・遠景と構造物・ピクニック・歩行・視点・季節・画質・音・毎フレーム
 //   場面ごとの違い（データの場所・水の流れ・並木・橋の色・その場面だけの施設）は site で渡す。
 //   ページ（real/edogawa.html など）は HTML の部品（下部バー・メニュー・スタート画面）と site を用意して startRealScene を呼ぶ
@@ -8,7 +11,7 @@ import { SEASONS, seasonalSunPath, dateText, FAUNA } from '../../engine/season.j
 import { createPicnicSet } from '../../engine/picnic-set.js';
 import { createBaseCamp, bindBaseCampUI } from '../../engine/basecamp.js';
 import { createAudio } from '../../engine/audio.js';
-import { bindButton as btn, createToast, bindTimeControls, createAutoHide } from '../../engine/ui.js';
+import { sceneKey, bindButton as btn, createToast, bindTimeControls, createAutoHide, placeAboveDock } from '../../engine/ui.js';
 import { createRealTerrain } from './terrain.js';
 import { createRealSky } from './sky.js';
 import { createRealWater } from './water.js';
@@ -67,7 +70,7 @@ export async function startRealScene(site) {
   const loadingEl = document.getElementById('loading');
   const stage = text => { if (loadingEl) loadingEl.textContent = text; };
   const nextFrame = () => new Promise(r => requestAnimationFrame(() => r())); // 読み込み画面の文字を描かせる
-  const data = site.data ?? await (await fetch(BASE + 'scene.json')).json();
+  const data = site.data ? validateSite(site.id, site.data) : await loadSite(site.id, BASE);
   mark('scene.json');
   const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
   const UB = data.frame.upstreamBearing;
@@ -84,7 +87,7 @@ export async function startRealScene(site) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 6000);
   camera.rotation.order = 'YXZ';
@@ -198,7 +201,6 @@ export async function startRealScene(site) {
     onStep: (x, z) => audio.footstep(FOOT[terrain.groundAt(x, z)] ?? 'grass')
   });
   const player = controls.player;
-  let postureTravel = 0;
 
   // ============================================================================
   // ピクニック：シートと持ち物（すべてのピクニックの場面で共通の engine/picnic-set.js）、拠点の移動
@@ -224,7 +226,7 @@ export async function startRealScene(site) {
   const markView = name => { for (const k of VIEWS) document.getElementById('v-' + k).classList.toggle('on', k === name); };
   // 😴 寝っ転がる：その場で寝そべって空を見上げる。もう一度押すと起きる。歩き出しても起きる
   function lieDown() {
-    postureTravel = 0;
+    navigation.resetTravel();
     controls.cancelWalk();
     if (controls.mode !== 'walk') controls.setMode('walk');
     const lying = controls.eye < 0.5;
@@ -234,26 +236,14 @@ export async function startRealScene(site) {
     controls.settle();
     markView(lying ? null : 'nap');
   }
-  function setView(name) {
-    postureTravel = 0;
-    if (name === 'nap') { lieDown(); return; }
-    let v = data.viewpoints[name];
-    // 夕日の視点：季節ごとの日の入りの少し前に、日の沈む方位を向く（秋はもとの構図）
-    if (name === 'sunset' && SEASON.key !== 'autumn') { const hh = sunPath.sunset - 0.2; v = { ...v, hour: hh, bearing: sunPath.sunAt(hh).azimuth }; }
-    if (name !== 'lunch') setHour(v.hour); // 拠点に戻るだけのときは、時刻はそのまま
-    controls.cancelWalk();
-    if (controls.mode !== 'walk') controls.setMode('walk');
-    // シートの視点は、シートを移した場所に読み替える
-    const p = name === 'lunch' ? base.fromHome(v.x, v.z, sunPath.yawOfBearing(v.bearing)) : { x: v.x, z: v.z, yaw: sunPath.yawOfBearing(v.bearing) };
-    player.x = p.x; player.z = p.z;
-    player.yaw = p.yaw;
-    player.pitch = v.pitch * Math.PI / 180;
-    floorOverride = v.floorY !== undefined ? { y: v.floorY, x: v.x, z: v.z } : null;
-    controls.setEye(v.eye, true);
-    controls.settle();
-    shadows.invalidate();
-    markView(name);
-  }
+  const navigation = createSitePlayer({
+    views:data.viewpoints, season:SEASON.key, sunPath, base, controls, player, setHour, lieDown, markView,
+    standingEye:1.6, onView({ floorY, pose }) {
+      floorOverride = floorY !== undefined ? { y:floorY, x:pose.x, z:pose.z } : null;
+      shadows.invalidate();
+    }
+  });
+  const { setView } = navigation;
   for (const k of VIEWS) btn('v-' + k, () => setView(k));
   for (const ss of Object.values(REAL_SEASONS)) {
     const b = document.createElement('button');
@@ -269,13 +259,12 @@ export async function startRealScene(site) {
   }
   bindBaseCampUI({ base, toast, bind: btn, player: () => ({ x: player.x, z: player.z, yaw: player.yaw }), isEnabled: () => started });
   btn('o-snd', el => { audio.init(); audio.setEnabled(!audio.enabled); el.classList.toggle('on', audio.enabled); el.textContent = audio.enabled ? '🔊 音' : '🔇 音'; });
-  addEventListener('keydown', () => audio.init());
+  addEventListener('keydown', e => { if (sceneKey(e)) audio.init(); });
   bindQualityUI(document.getElementById('quality-row'), Q);
   for (const el of document.querySelectorAll('#start p, #credit')) el.innerHTML = el.innerHTML.replace('2026年10月18日', `${dateText(SEASON)}（${SEASON.label}）`);
 
   const menuEl = document.getElementById('menu');
   const autoHide = createAutoHide({ isPinned: () => !started || !menuEl.classList.contains('hidden') });
-  const placeAboveDock = el => { el.style.bottom = `${innerHeight - document.getElementById('bar').getBoundingClientRect().top + 8}px`; };
   btn('o-more', el => {
     const open = menuEl.classList.toggle('hidden') === false;
     el.classList.toggle('on', open);
@@ -285,6 +274,7 @@ export async function startRealScene(site) {
   btn('o-help', () => document.getElementById('help').classList.toggle('hidden'));
   btn('o-pixel', () => { location.href = site.pixelPage + location.search; });
   addEventListener('keydown', e => {
+    if (!sceneKey(e) || e.repeat) return;
     if (!started) return;
     const m = /^Digit([1-9])$/.exec(e.code);
     if (m && site.viewKeys[m[1] - 1] && data.viewpoints[site.viewKeys[m[1] - 1]]) setView(site.viewKeys[m[1] - 1]);
@@ -331,7 +321,7 @@ export async function startRealScene(site) {
   function updateSound(dt) {
     audio.setWater(0.16 * Math.max(0, 1 - distToWater(player.x, player.z) / 20), dt);
     const high = Math.min(1, Math.max(0, terrain.heightAt(player.x, player.z) / 7));
-    audio.setBed('wind', 0.05 + 0.07 * high + 0.02 * Math.sin(elapsed * 2 * Math.PI / LOOP), dt);
+    audio.setBed('wind', 0.05 + 0.07 * high + 0.02 * Math.sin(clock.elapsed * 2 * Math.PI / LOOP), dt);
     kiteTimer -= dt;
     if (kiteTimer < 0) { kiteTimer = 9 + Math.random() * 14; if (sky.state.elevation > 3) audio.kite(); }
     bugTimer -= dt;
@@ -342,25 +332,21 @@ export async function startRealScene(site) {
   // 毎フレーム
   // ============================================================================
   const hud = DEBUG ? createDebugHud(renderer, () => `grass placements ${grass.stats.placements} / uploads ${grass.stats.uploads}\nres ×${resScaler.scale.toFixed(2)}` + (resScaler.gpuMs !== null ? `  gpu ${resScaler.gpuMs.toFixed(1)} ms` : '')) : null;
-  let last = performance.now(), elapsed = 0;
+  const clock = createFrameClock(LOOP);
+  let last = performance.now();
   const skyColor = new THREE.Color(), skyTop = new THREE.Color(), skyHor = new THREE.Color();
   function step(dt) {
     if (!started) player.yaw += dt * 0.03;
     tod.update(dt);
     timeUI.update();
     toast.update(dt);
-    controls.update(dt);
-    if (controls.eye < 1.5) {
-      postureTravel += controls.movedDistance;
-      if (controls.walking || postureTravel > 0.15) { controls.setEye(1.6); player.pitch = 0; markView(null); postureTravel = 0; }
-    } else postureTravel = 0;
+    navigation.update(dt);
     if (floorOverride && Math.hypot(player.x - floorOverride.x, player.z - floorOverride.z) > 3) floorOverride = null;
     camera.updateMatrixWorld();
     if (tod.hour !== sky.hour) sky.apply(tod.hour);
     sky.follow(camera.position);
     shadows.update(sky.state.sunDir, sky.shadowCenter);
-    elapsed += dt;
-    const loopT = elapsed % LOOP;
+    const { elapsed, loopT } = clock.advance(dt);
     skyColor.copy(sky.uniforms.uHorizon.value).lerp(sky.uniforms.uZenith.value, 0.4).multiplyScalar(sky.uniforms.uScale.value);
     water.update(elapsed, { sun: sky.sun, skyColor });
     grass.update(elapsed, camera);
@@ -371,7 +357,7 @@ export async function startRealScene(site) {
     structures.update(env, camera.position);
     local.update?.(loopT, env);
     // 持ち物（湯気・本のページ・ランタンは夕方から灯る）
-    picnicSet.update(loopT, { night: sky.state.night, dusk: Math.max(0, 1 - Math.abs(sky.state.elevation - 1) / 6) });
+    picnicSet.update(loopT, { night: sky.state.night, dusk: lanternDusk(sky.state.elevation) });
     if (started) updateSound(dt);
     if (Math.hypot(player.x - zoneAt.x, player.z - zoneAt.z) > 0.5) { zoneAt = { x: player.x, z: player.z }; locEl.textContent = '📍 ' + zoneName(player.x, player.z); }
     resScaler.begin();

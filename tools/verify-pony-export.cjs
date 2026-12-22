@@ -14,7 +14,7 @@ const base=process.env.PONY_BASE||'http://127.0.0.1:8790/',published=new URL(bas
    HTMLCanvasElement.prototype.captureStream=function(...args){const a=window.__nagisa;window.__ponySeeds.push({png:this.toDataURL('image/png'),positions:a?.ride.units.map(u=>u.pony.group.position.toArray())});return native.apply(this,args);};
   });
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  if(!published){await page.setRequestInterception(true);page.on('request',r=>r.url()==='https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js'?r.respond({status:200,contentType:'application/javascript',headers:{'access-control-allow-origin':'*'},body:fs.readFileSync('/private/tmp/picnic-three-r160.js','utf8')}):r.continue());}
+  if(!published){await page.setRequestInterception(true);page.on('request',r=>require('./local-three.cjs').matches(r.url())?require('./local-three.cjs').respond(r):r.continue());}
   const session=await browser.target().createCDPSession();await session.send('Browser.setDownloadBehavior',{behavior:'allowAndName',downloadPath:out,eventsEnabled:true});
   let waiting=null;const names=new Map();session.on('Browser.downloadWillBegin',e=>names.set(e.guid,e.suggestedFilename));
   session.on('Browser.downloadProgress',e=>{if(waiting&&e.state==='completed'){const w=waiting;waiting=null;clearTimeout(w.timer);w.resolve({guid:e.guid,name:names.get(e.guid)});}});

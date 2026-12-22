@@ -11,6 +11,59 @@ export const SIT_BACK = 0.9;              // 座る所：シートの中心か�
 export const EYE_SIT = 0.75;              // 座った目の高さ
 const W = SHEET.w, D = SHEET.d;
 
+// 片面 48 × 40 の布。縫い目、補強の帯と小枝の刺繍は同じテクスチャに描く。
+function toteFabric() {
+  const [canvas, g] = makeCanvas(48,40);
+  function rect(color,x,y,w,h) { g.fillStyle = color; g.fillRect(x,y,w,h); }
+  rect('#cfb181',0,0,48,40);
+  for (let y = 0; y < 40; y++) {
+    for (let x = 0; x < 48; x++) {
+      const k = (x*17 + y*31 + x*y) % 23;
+      if (k < 4) rect(k ? '#c4a575' : '#ddbe91',x,y,1,1);
+    }
+  }
+  rect('#8a5436',0,35,48,5);
+  rect('#a5724b',0,0,48,2);
+  for (const x of [10,35]) {
+    rect('#aa7549',x,0,3,35);
+    rect('#885538',x+2,0,1,35);
+    rect('#e5b767',x+1,4,1,1);
+  }
+  rect('#efe0b2',17,13,14,13);
+  rect('#755535',23,18,2,6);
+  for (let i=0; i<3; i++) {
+    rect('#48704b',20+i,17+i,3,2);
+    rect('#698845',25-i,16+i,3,2);
+  }
+  return pixelTex(canvas);
+}
+
+// 底より少し広い口と両端の折り目。開口部の内張りも同じメッシュ。
+function toteBody() {
+  const pos = [], uv = [], colors = [];
+  const rim = [[-0.20,0.045],[-0.12,0.065],[0,0.055],[0.12,0.065],[0.20,0.045],
+    [0.17,0],[0.20,-0.045],[0.12,-0.065],[0,-0.055],[-0.12,-0.065],[-0.20,-0.045],[-0.17,0]];
+  function vertex(i, top, inside) {
+    const [x,z] = rim[i];
+    pos.push(x * (top ? 1 : 0.9), top ? 0.35 - (x === 0 ? 0.018 : 0) : 0, top ? z : Math.sign(z)*0.058);
+    uv.push(Math.abs(x) > 0.16 ? (x < 0 ? 0 : 1) : (x+0.2)/0.4, top ? 1 : 0);
+    const value = inside ? 0.24 : 1;
+    colors.push(value,value,value);
+  }
+  for (let i=0; i<rim.length; i++) {
+    const j = (i+1)%rim.length;
+    const face = [[i,false],[j,false],[j,true],[i,false],[j,true],[i,true]];
+    for (const [k,t] of face) vertex(k,t,false);
+    for (const [k,t] of face.reverse()) vertex(k,t,true);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 /**
  * @param {object} o
  * @param {THREE.Scene} o.scene
@@ -54,9 +107,14 @@ export function createPicnicSet({ scene, toon, at, yaw, heightAt, loop = 6, seas
   // ---- スープジャー（400 ml：直径 7.5 cm、高さ 16 cm）。ふたは開けて横に置く
   const steel = toon({ color: '#c3c6cc' }), band = toon({ color: '#5a7a9a' }), soup = toon({ color: '#d98c40', emissive: 0x6a3010, emissiveIntensity: 0.12 });
   const tea = toon({ color: '#b8823a', emissive: 0x3a2008, emissiveIntensity: 0.1 }); // 冷たいお茶（春・夏）
-  const jarX = 0.12, jarZ = -0.12;
+  // 開口部のある容器。飲み物の面は縁の内側に置く。
+  function vessel(bottom, top, height) {
+    const profile = [[0,0],[bottom,0],[top,height-0.004],[top,height],[top-0.005,height],[top-0.005,height-0.02]];
+    return new THREE.LatheGeometry(profile.map(([x,y]) => new THREE.Vector2(x,y)),12);
+  }
+  const jarX = 0.12, jarZ = -0.32;
   if (warm) {
-    add(new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.036, 0.15, 10), steel), jarX, 0.012 + 0.075, jarZ);
+    add(new THREE.Mesh(vessel(0.036, 0.038, 0.15), steel), jarX, 0.012, jarZ);
     add(new THREE.Mesh(new THREE.CylinderGeometry(0.0385, 0.0385, 0.05, 10), band), jarX, 0.012 + 0.05, jarZ);
     add(new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.004, 10), soup), jarX, 0.012 + 0.148, jarZ);
     const lid = add(new THREE.Mesh(new THREE.CylinderGeometry(0.041, 0.041, 0.04, 10), band), jarX + 0.13, 0.012 + 0.02, jarZ + 0.04);
@@ -71,42 +129,69 @@ export function createPicnicSet({ scene, toon, at, yaw, heightAt, loop = 6, seas
   const cupMats = [toon({ color: '#e9e4da' }), toon({ color: '#9fb59a' })];
   const cups = [[-0.2, 0.28], [0.42, -0.38]];
   cups.forEach(([x, z], i) => {
-    add(new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.036, 0.1, 10), cupMats[i]), x, 0.012 + 0.05, z);
+    add(new THREE.Mesh(vessel(0.036, 0.042, 0.1), cupMats[i]), x, 0.012, z);
     add(new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.004, 10), warm ? soup : tea), x, 0.012 + 0.092, z);
   });
 
+  // r187 の CapsuleGeometry では端の分割数と法線が変わり、減色時に輪郭が揺れる。
+  // 食卓の丸物は断面を固定しておく。
+  function rounded(radius, length, sides) {
+    const profile = new THREE.Path();
+    profile.absarc(0, -length / 2, radius, 1.5 * Math.PI, 0);
+    profile.absarc(0, length / 2, radius, 0, Math.PI / 2);
+    return new THREE.LatheGeometry(profile.getPoints(3), sides);
+  }
   // ---- パン（クラフト紙の上にコッペパン 2 つ）
   add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.004, 0.24), toon({ color: '#b8956a' })), -0.25, 0.014, -0.12, 0.2);
   for (const [x, z, r] of [[-0.3, -0.1, 0.3], [-0.2, -0.16, 0.1]]) {
-    const bun = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.1, 3, 6), toon({ color: '#c98a42' })), x, 0.05, z, r);
+    const bun = add(new THREE.Mesh(rounded(0.035, 0.1, 6), toon({ color: '#c98a42' })), x, 0.05, z, r);
     bun.rotation.z = Math.PI / 2;
     bun.rotation.order = 'YZX';
   }
 
   // ---- ジュートのトートバッグ（40×35×12 cm）。シートの奥の角に立てて置く
   {
-    const [cv, g] = makeCanvas(8, 8);
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { g.fillStyle = (x + y) % 2 ? '#c2a574' : '#a8895a'; g.fillRect(x, y, 1, 1); }
-    const tex = pixelTex(cv, true);
-    tex.repeat.set(4, 4);
-    const bag = add(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.35, 0.12), toon({ map: tex })), 0.82, 0.012 + 0.175, -0.5, -0.3);
-    bag.rotation.z = 0.06;
-    for (const s of [-1, 1]) {
-      const h = add(new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.012, 4, 8, Math.PI), toon({ color: '#5b3d2b' })), 0.82 + s * 0.035, 0.012 + 0.35, -0.5 + s * 0.012, -0.3);
-      h.rotation.y = -0.3;
+    const bag = add(new THREE.Mesh(toteBody(), toon({ map:toteFabric(), vertexColors:true })), 0.79, 0.012, -0.5, -0.3);
+    const leather = toon({ color:'#885233' });
+    for (const side of [-1,1]) {
+      const strap = new THREE.Mesh(new THREE.TorusGeometry(0.103, 0.012, 5, 12, Math.PI), leather);
+      strap.position.set(0,0.343,side*0.064);
+      strap.rotation.x = side*0.16;
+      strap.scale.y = side > 0 ? 0.81 : 1.12;
+      strap.castShadow = true;
+      bag.add(strap);
     }
+    const lining = new THREE.Mesh(new THREE.BoxGeometry(0.33,0.01,0.096), toon({ color:'#51352b' }));
+    lining.position.y = 0.26;
+    bag.add(lining);
   }
 
   // ---- 保冷のランチバッグ（25×18×20 cm、くすんだ緑、ファスナーの線）
-  add(new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.2, 0.18), toon({ color: '#6f8a6a' })), -0.62, 0.012 + 0.1, -0.42, 0.25);
-  add(new THREE.Mesh(new THREE.BoxGeometry(0.255, 0.012, 0.03), toon({ color: '#2f3a33' })), -0.62, 0.012 + 0.2, -0.42, 0.25);
+  {
+    const [cv,g] = makeCanvas(32,24);
+    g.fillStyle = '#668476'; g.fillRect(0,0,32,24);
+    g.fillStyle = '#91a681'; g.fillRect(0,0,32,4);
+    g.fillStyle = '#304f4b'; g.fillRect(0,4,32,2); g.fillRect(0,21,32,3);
+    for (const x of [6,23]) g.fillRect(x,7,3,14);
+    g.fillStyle = '#eed293'; g.fillRect(13,11,6,4); g.fillRect(26,5,2,4);
+    const cooler = add(new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.2, 0.18), toon({ map:pixelTex(cv) })), -0.62, 0.112, -0.42, 0.25);
+    // 天面と底面には正面のポケットを繰り返さない。
+    const { uv, normal } = cooler.geometry.attributes;
+    for (let i=0; i<uv.count; i++) {
+      if (normal.getY(i)) uv.setXY(i,0.5,0.95);
+    }
+    const strap = new THREE.Mesh(new THREE.TorusGeometry(0.063,0.012,4,8,Math.PI), toon({color:'#344c48'}));
+    strap.position.y = 0.1;
+    strap.scale.y = 0.52;
+    cooler.add(strap);
+  }
 
   // ---- エアクッション（座る所）と枕（昼寝用、シートの左端）
   const air = toon({ color: '#e6d8b8' });
-  const cushion = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.3, 3, 8), air), 0.0, 0.012 + 0.07, 0.48);
+  const cushion = add(new THREE.Mesh(rounded(0.08, 0.3, 8), air), 0.0, 0.012 + 0.07, 0.48);
   cushion.rotation.z = Math.PI / 2;
   cushion.scale.set(0.9, 1, 3.0);
-  const pillow = add(new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.22, 3, 8), toon({ color: '#9ab0c4' })), -0.78, 0.012 + 0.05, 0.05);
+  const pillow = add(new THREE.Mesh(rounded(0.06, 0.22, 8), toon({ color: '#9ab0c4' })), -0.78, 0.012 + 0.05, 0.05);
   pillow.rotation.z = Math.PI / 2;
   pillow.scale.set(1, 1, 2.2);
 
@@ -129,7 +214,7 @@ export function createPicnicSet({ scene, toon, at, yaw, heightAt, loop = 6, seas
   const glow = toon({ color: '#fff6d6', emissive: 0xffd98a, emissiveIntensity: 0.2 });
   add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.13, 8), glow), lanX, 0.11, lanZ);
   const cap = add(new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.06, 4), dark), lanX, 0.2, lanZ); cap.rotation.y = Math.PI / 4;
-  const lanLight = new THREE.PointLight(0xffc870, 0, 6, 1.6);
+  const lanLight = new THREE.PointLight(0xffc870, 0, 6, 1.12);
   lanLight.position.set(lanX, 0.3, lanZ);
   group.add(lanLight);
 

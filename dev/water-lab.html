@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>妙典の川面 | 描画比較</title>
+<style>
+body{margin:5vw auto;width:min(1100px,92%);background:#0e1f2b;color:#f5eeda;font:16px/1.7 system-ui}
+h1{font-size:1.5rem}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(370px,100%),1fr));gap:16px}
+canvas{width:100%;image-rendering:pixelated}input[type=range]{width:50%;vertical-align:middle}label{margin-right:1em}
+output,small{color:#a2d8ce}p{font-size:.9rem}button{cursor:pointer}
+</style>
+<script type="importmap">
+{"imports":{"three":"../node_modules/three/build/three.webgpu.js","three/webgpu":"../node_modules/three/build/three.webgpu.js","three/tsl":"../node_modules/three/build/three.tsl.js"}}
+</script>
+</head>
+<body>
+<h1>妙典の水管橋と川面</h1>
+<p>既存の水管橋を使った描画試験。水面の色、反射、草の揺れを同じ時刻で比較します。川床と草は試験用の配置です。</p>
+<label>時刻 <input type="range" min="0" max="180" value="0" id="time"></label>
+<label><input id="normals" type="checkbox">法線</label>
+<output id="timeText"></output>
+<main></main>
+<p id="status">初期化中…</p>
+<script type="module" src="./water-lab.js"></script>
+</body>
+</html>

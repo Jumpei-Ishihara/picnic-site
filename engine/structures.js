@@ -1,7 +1,7 @@
 // 長い構造物を数値から組み立てる：トラス橋・桁橋・橋脚、送電鉄塔と送電線、家並み（まとめ描き）
 // 部材は箱の組み合わせ。素材ごとに 1 つのメッシュにまとめて描く回数を減らす。
 import * as THREE from 'three';
-import { makeCanvas, pixelTex } from './pixel-kit.js';
+import { makeCanvas, pixelTex, mulberry32 } from './pixel-kit.js';
 
 // ---------------------------------------------------------------------------
 // 箱を並べて 1 つの形にまとめる
@@ -373,7 +373,7 @@ export function createPowerLines({ lines, towers, heightAt, material, wireMateri
  * 窓の模様（壁の色に掛ける白地の模様）と、夜の窓明かりの模様（emissiveMap）。
  * cols × rows の窓を 1 枚に描く。lit はその割合の窓だけ夜に灯る
  */
-export function windowTextures({ cols = 2, rows = 2, cell = 8, lit = 0.6, rnd = Math.random, frame = '#d8d8d4', glass = '#5a6a7e' } = {}) {
+export function windowTextures({ cols = 2, rows = 2, cell = 8, lit = 0.6, rnd = Math.random, frame = '#d8d8d4', glass = '#5a6a7e', balconies = false } = {}) {
   const W = cols * cell, H = rows * cell;
   const [cv, g] = makeCanvas(W, H), [ce, ge] = makeCanvas(W, H);
   g.fillStyle = '#ffffff'; g.fillRect(0, 0, W, H);
@@ -382,10 +382,46 @@ export function windowTextures({ cols = 2, rows = 2, cell = 8, lit = 0.6, rnd = 
     const x = c * cell + 2, y = r * cell + 2, w = cell - 4, h = cell - 3;
     g.fillStyle = frame; g.fillRect(x - 1, y - 1, w + 2, h + 2);
     g.fillStyle = glass; g.fillRect(x, y, w, h);
-    if (rnd() < lit) { ge.fillStyle = rnd() < 0.8 ? '#ffffff' : '#9fb8ff'; ge.fillRect(x, y, w, h); }
+    const litHere = rnd() < lit;
+    if (litHere) { ge.fillStyle = rnd() < 0.8 ? '#ffffff' : '#9fb8ff'; ge.fillRect(x, y, w, h); }
+    if (balconies) {
+      // 日よけ・窓枠と奥まったベランダ。夜は同じ位置で明かりを遮る。
+      const half = Math.floor(w/2);
+      if (c === 2 || c === 6) {
+        g.fillStyle = '#b2afa4'; g.fillRect(x-2,y-2,2,cell);
+      }
+      g.fillStyle = '#9aa6b3'; g.fillRect(x, y, w, 1);
+      if ((r*5 + c*3) % 7 < 3) {
+        g.fillStyle = '#c1b9a6'; g.fillRect(x,y,half,h);
+        ge.fillStyle = '#000000'; ge.fillRect(x,y,half,h);
+      }
+      g.fillStyle = frame; g.fillRect(x+half,y,1,h);
+      g.fillStyle = '#a09d97'; g.fillRect(x-2,y+h-2,cell,2);
+      g.fillStyle = '#e7e4db'; g.fillRect(x-2,y+h-2,cell,1);
+      ge.fillStyle = '#000000'; ge.fillRect(x+half,y,1,h); ge.fillRect(x,y+h-2,w,2);
+    }
   }
   const map = pixelTex(cv, true), emissiveMap = pixelTex(ce, true);
   return { map, emissiveMap };
+}
+
+// 妙典の両岸で共用。最初の4窓は従来の乱数列を消費し、以降は別の列で
+// 描く。草や船など、同じ乱数を使う後続の配置を変えない。
+export function apartmentWindows(rnd) {
+  let seed = 0;
+  for (let i=0; i<4; i++) {
+    const light = rnd();
+    seed ^= Math.floor(light * 0xffffffff);
+    if (light < 0.5) seed ^= Math.floor(rnd() * 0xffffffff);
+  }
+  const win = windowTextures({ cols:8, rows:6, cell:12, balconies:true, lit:0.42, rnd:mulberry32(seed), glass:'#4f6074' });
+  for (const tex of [win.map, win.emissiveMap]) {
+    tex.repeat.set(1 / 28, 1 / 18.6);
+    // 遠景でサッシが明滅しないよう、縮小時だけ事前に平均化した模様を使う。
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.NearestMipmapNearestFilter;
+  }
+  return win;
 }
 
 // 切妻屋根：底面 1×1（y = 0）、棟の高さ 1、棟は x 方向

@@ -118,17 +118,12 @@ test('all four real-site pixel pages unify softDapple leafKit and sync shadows i
   for (const file of ['edogawa.html', 'nagisa.html', 'myoden.html', 'myoden-far.html']) {
     const html = await fs.readFile(new URL(`../${file}`, import.meta.url), 'utf8');
     assert.match(html, /createLeafKit\s*\(\s*\{\s*loop\s*:\s*LOOP\s*,\s*softDapple\s*:\s*true\s*\}\s*\)/, `${file}: softDapple: true`);
-    const renderOnly = html.match(/function renderOnly\(\)\s*\{[\s\S]*?\n\s*\}/);
-    assert.ok(renderOnly, `${file}: renderOnly() not found`);
-    const ro = renderOnly[0];
-    const roLeaf = ro.indexOf('leafKit.update('), roShadow = ro.indexOf('pixel.prepareShadows()');
-    assert.ok(roLeaf > 0 && roShadow > roLeaf, `${file}: renderOnly() must call leafKit.update before pixel.prepareShadows()`);
-    const stepStart = html.indexOf('function step(dt');
-    assert.ok(stepStart > 0, `${file}: step() not found`);
-    const stepBody = html.slice(stepStart, html.indexOf('\n    }', stepStart));
-    const stLeaf = stepBody.indexOf('leafKit.update('), stShadow = stepBody.indexOf('pixel.prepareShadows()');
-    assert.ok(stLeaf > 0 && stShadow > stLeaf, `${file}: step() must call leafKit.update before pixel.prepareShadows()`);
+    assert.match(html, /createPixelScene\(\{[\s\S]*?leafKit,/, file);
   }
+  const runtime = await fs.readFile(new URL('../engine/pixel-scene.js', import.meta.url), 'utf8');
+  assert.match(runtime, /renderOnce\(time\) \{[^}]*render\(clock.sample\(time\).loopT\)/);
+  assert.match(runtime, /function step\([\s\S]*?render\(loopT\);/);
+  assert.match(runtime, /leafKit.update\(loopT, sun\);\s*pixel.prepareShadows\(\);\s*water.renderReflection/);
   const edo = await fs.readFile(new URL('../edogawa.html', import.meta.url), 'utf8');
   assert.match(edo, /leafKit\.leafify\(/, 'edogawa.html: leafify applied');
   assert.match(edo, /customDepthMaterial\s*=\s*leafKit\.depthMat/, 'edogawa.html: leaf depthMat applied');

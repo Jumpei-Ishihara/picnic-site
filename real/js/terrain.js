@@ -66,7 +66,10 @@ function toGeometry(g) {
 
 // 形を作る：Web Worker が使えればそこで（メインのスレッドはほかの組み立てを進められる）、だめならここで
 function buildMeshes(job) {
-  return runWorkerTask({ url: new URL('./terrain-worker.js', import.meta.url), job, fallback: buildTerrainMeshes });
+  return runWorkerTask({
+    createWorker: () => new Worker(new URL('./terrain-worker.js', import.meta.url), { type: 'module' }),
+    job, fallback: buildTerrainMeshes
+  });
 }
 
 /**

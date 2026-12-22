@@ -21,7 +21,6 @@ const POST_FRAG = `
   uniform float uVol; uniform sampler2D tShadow; uniform mat4 uShadowMat, uInvProj, uCamWorld;
   uniform vec3 uCamPos, uVolDir, uVolColor; uniform float uVolMax, uVolBaseHeight;
   varying vec2 vUv;
-  float unpackShadowDepth(vec4 v) { const float D = 255.0 / 256.0; return dot(v, D / vec4(16777216.0, 65536.0, 256.0, 1.0)); }
   vec3 worldAt(vec2 uv, float z) { vec4 v = uInvProj * vec4(uv * 2.0 - 1.0, z * 2.0 - 1.0, 1.0); v /= v.w; return (uCamWorld * v).xyz; }
   vec3 bright(vec2 uv) {
     vec3 c = texture2D(tColor, uv).rgb;
@@ -96,7 +95,7 @@ const POST_FRAG = `
         sc.xyz /= sc.w;
         float lit = uSoftLighting > 0.5 ? 0.0 : 1.0;
         if (sc.x > 0.0 && sc.x < 1.0 && sc.y > 0.0 && sc.y < 1.0 && sc.z < 1.0 && (uSoftLighting < 0.5 || sc.z > 0.0))
-          lit = step(sc.z - (uSoftLighting > 0.5 ? 0.001 : 0.003), unpackShadowDepth(texture2D(tShadow, sc.xy)));
+          lit = step(sc.z - (uSoftLighting > 0.5 ? 0.001 : 0.003), texture2D(tShadow, sc.xy).r);
         float attenuation = uSoftLighting > 0.5 ? exp(-distanceAlong * 0.035) : 1.0;
         acc += lit * exp(-max(p.y - (uSoftLighting > 0.5 ? uVolBaseHeight : 0.0), 0.0) * 0.35) * attenuation * weight;   // low air is denser
       }
@@ -177,16 +176,20 @@ export function createPixelRenderer({ canvas, scene, camera, palette = MASTER_PA
 
   // 法線パスで描かないもの（空・パーティクルなど）
   const hideInNormalPass = new Set();
+  const hidden = [];
   let colorRT = null, normalRT = null, lowW = 320, lowH = 180;
+  let preview = null;
   let fixed = null; // 書き出し中は決まった解像度で描く（例 320×180 → 4倍で 1280×720）
 
   function resize() {
-    if (fixed) { lowW = fixed.width; lowH = fixed.height; }
+    const size = fixed ?? preview;
+    if (size) { lowW = size.width; lowH = size.height; }
     else {
       lowW = Math.max(160, Math.floor(window.innerWidth / pixelScale));
       lowH = Math.max(90, Math.floor(window.innerHeight / pixelScale));
     }
     canvas.style.objectFit = fixed ? 'contain' : ''; // 画面の比率が違っても歪めずに表示
+    if (colorRT?.width === lowW && colorRT.height === lowH) return;
     renderer.setSize(lowW, lowH, false);
     camera.aspect = lowW / lowH;
     // 縦長画面では横の視野が狭くなりすぎるので、縦FOVを広げて横約70°を確保する
@@ -217,13 +220,22 @@ export function createPixelRenderer({ canvas, scene, camera, palette = MASTER_PA
     renderer.setRenderTarget(colorRT);
     renderer.render(scene, camera);
 
-    for (const o of hideInNormalPass) o.visible = false;
-    scene.overrideMaterial = normalMat;
-    renderer.setClearColor(0x8080ff, 1);
-    renderer.setRenderTarget(normalRT);
-    renderer.render(scene, camera);
-    scene.overrideMaterial = null;
-    for (const o of hideInNormalPass) o.visible = true;
+    if (postMat.uniforms.uOutline.value > 0.5) {
+      const previous = scene.overrideMaterial;
+      try {
+        for (const o of hideInNormalPass) {
+          if (o.visible) { hidden.push(o); o.visible = false; }
+        }
+        scene.overrideMaterial = normalMat;
+        renderer.setClearColor(0x8080ff, 1);
+        renderer.setRenderTarget(normalRT);
+        renderer.render(scene, camera);
+      } finally {
+        scene.overrideMaterial = previous;
+        for (const o of hidden) o.visible = true;
+        hidden.length = 0;
+      }
+    }
 
     renderer.setRenderTarget(null);
     renderer.render(postScene, postCam);
@@ -235,6 +247,8 @@ export function createPixelRenderer({ canvas, scene, camera, palette = MASTER_PA
     get pixelScale() { return pixelScale; },
     setPixelScale(s) { pixelScale = s; resize(); },
     // 解像度を固定する（null で画面サイズに戻す）
+    setPreviewSize(size) { preview = size; resize(); },
+    get fixedSize() { return fixed; },
     setFixedSize(size) { fixed = size; resize(); },
     get outline() { return postMat.uniforms.uOutline.value > 0.5; },
     setOutline(on) { postMat.uniforms.uOutline.value = on ? 1 : 0; },
@@ -255,7 +269,7 @@ export function createPixelRenderer({ canvas, scene, camera, palette = MASTER_PA
       const u = postMat.uniforms;
       u.uVol.value = light.shadow.map ? strength : 0; // 影マップは最初の描画で作られる
       if (!light.shadow.map) return;
-      u.tShadow.value = light.shadow.map.texture;
+      u.tShadow.value = light.shadow.map.depthTexture;
       u.uShadowMat.value = light.shadow.matrix;
       u.uVolDir.value.copy(light.position).sub(light.target.position).normalize();
       if (color) u.uVolColor.value.copy(color);

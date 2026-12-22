@@ -117,6 +117,19 @@ def build(html_path):
 
 
 if __name__ == '__main__':
+    with open(os.path.join(ROOT, 'package.json')) as f:
+        version = json.load(f)['dependencies']['three']
+    for directory in (ROOT, REAL, os.path.join(ROOT, 'dev')):
+        for n in sorted(os.listdir(directory)):
+            if not n.endswith('.html'):
+                continue
+            page = os.path.join(directory, n)
+            with open(page) as f:
+                src = f.read()
+            updated = re.sub(r'cdn.jsdelivr.net/npm/three@[0-9.]+/', f'cdn.jsdelivr.net/npm/three@{version}/', src)
+            if updated != src:
+                with open(page, 'w') as f:
+                    f.write(updated)
     for n in sorted(os.listdir(REAL)):
         if n.endswith('.html'):
             build(os.path.join(REAL, n))

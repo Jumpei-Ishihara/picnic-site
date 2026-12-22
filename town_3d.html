@@ -73,7 +73,7 @@
   </div>
 
   <script type="importmap">
-    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }
   </script>
   <script type="module">
     import * as THREE from 'three';
@@ -84,7 +84,7 @@
     import { createCollider } from './engine/collision.js';
     import { createPlayerController } from './engine/player.js';
     import { createAudio } from './engine/audio.js';
-    import { bindButton as btn, createToast, bindTimeControls } from './engine/ui.js';
+    import { sceneKey, bindButton as btn, createToast, bindTimeControls } from './engine/ui.js';
     import { getSeason, dayArc, SKY, bindSeasonUI } from './engine/season.js';
 
     // ============================================================================
@@ -809,7 +809,7 @@
 
     // E: 入る / Esc: パネルを閉じる / Space: 散策の一時停止
     window.addEventListener('keydown', e => {
-      if (e.repeat) return;
+      if (!sceneKey(e) || e.repeat) return;
       if (panelOpen) { if (e.code === 'Escape' || e.code === 'KeyE') closePanel(); return; }
       if (!started) return;
       if (e.code === 'KeyE') interact();

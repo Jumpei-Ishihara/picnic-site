@@ -41,7 +41,7 @@ export function renderPicnicShellHTML(cfg) {
     { id: 'o-more', label: '⚙️', title: cfg.settingsTitle ?? '時刻・表示の設定', ariaLabel: '設定' }
   ].map(renderButton).join('\n    ');
 
-  const ts = { min: 4.5, max: 20, value: 12, label: '12:00', ...(cfg.timeSlider ?? {}) };
+  const ts = { min: 0, max: 24, value: 12, label: '12:00', ...(cfg.timeSlider ?? {}) };
   const loadingEl = cfg.loadingText ? `\n  <div id="loading">${esc(cfg.loadingText)}</div>` : '';
   const extraHud = cfg.extraHudHtml ? `\n  ${cfg.extraHudHtml}` : '';
   const extraTime = cfg.extraTimeRow ? `\n    ${cfg.extraTimeRow}` : '';
@@ -76,6 +76,7 @@ export function renderPicnicShellHTML(cfg) {
 
   <div id="export" class="box hidden">
     <div class="ex-head"><strong>📷 書き出し</strong><span id="x-bridge"></span><button id="x-close" aria-label="閉じる">✕</button></div>
+    <figure id="x-preview"><figcaption>保存範囲　16:9 ・ 1280 × 720</figcaption></figure>
     <div class="ex-row">
       <button id="x-png">🖼️ PNG</button>
       <button id="x-v1">🎬 6秒ループ</button>

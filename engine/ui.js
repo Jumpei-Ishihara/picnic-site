@@ -4,7 +4,24 @@
 export const bindButton = (id, fn) =>
   document.getElementById(id).addEventListener('click', e => { fn(e.currentTarget); e.currentTarget.blur(); });
 
-export const fmtTime = h => `${String(Math.floor(h) % 24).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')}`;
+// Esc だけは操作部品にフォーカスしたままパネルを閉じられる。
+export function sceneKey(e) {
+  if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return false;
+  if (e.shiftKey && !/^(ShiftLeft|ShiftRight|Key[WASD]|Arrow(Up|Down|Left|Right))$/.test(e.code)) return false;
+  return e.code === 'Escape' || !(e.target?.isContentEditable ||
+    e.target?.closest?.('input, textarea, select, button, a[href], [contenteditable]'));
+}
+
+export function placeAboveDock(el) {
+  const top = document.getElementById('bar').getBoundingClientRect().top;
+  el.style.setProperty('--dock-offset', `${innerHeight - top + 8}px`);
+}
+
+export function fmtTime(h) {
+  // 時間→分の境界の丸め誤差だけを吸収し、自動進行中の秒は切り捨てる。
+  const minutes = ((Math.floor(h * 60 + 1e-8) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+}
 
 // 数秒で消える通知
 export function createToast(el) {
@@ -49,7 +66,7 @@ export function createAutoHide({ idleMs = 2500, isPinned = () => false } = {}) {
   // ボタンを押していないマウスの動き＝UI を探している。ドラッグ中（見回し）は風景を見ている
   window.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && e.buttons === 0) show(); }, { passive: true });
   window.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('button, input, a, #menu, #export')) show(); }, { passive: true });
-  window.addEventListener('keydown', e => { if (/^(Key[WASD]|Arrow)/.test(e.code)) hide(); });
+  window.addEventListener('keydown', e => { if (sceneKey(e) && /^(Key[WASD]|Arrow)/.test(e.code)) hide(); }, true);
   show();
   return { show, hide };
 }

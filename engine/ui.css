@@ -1,6 +1,7 @@
 /* 共通の画面UI（HUD・下部バー・パネル・スタート画面・スマホ用スティック）
    必要な要素の id は engine/README.md を参照 */
 :root {
+  --edge: max(8px, env(safe-area-inset-left), env(safe-area-inset-right));
   --panel: rgba(13, 11, 26, 0.78);
   --line: rgba(255, 255, 255, 0.16);
   --text: #f4f4f2;
@@ -12,9 +13,10 @@
 html, body {
   margin: 0; height: 100%; overflow: hidden; background: #0d0b1a; color: var(--text);
   font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Noto Sans JP", system-ui, sans-serif;
-  -webkit-user-select: none; user-select: none; touch-action: none; -webkit-touch-callout: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
 #view {
+  touch-action: none;
   position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block;
   image-rendering: pixelated; image-rendering: crisp-edges;
 }
@@ -47,7 +49,17 @@ html, body {
 }
 #prompt kbd { background: var(--accent); color: #1b1a33; border-radius: 3px; padding: 0 5px; margin-right: 6px; font-family: ui-monospace, monospace; }
 #toast { position: fixed; left: 50%; top: 18%; transform: translateX(-50%); padding: 8px 14px; font-size: 14px; pointer-events: none; }
-#panel, #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(13,11,26,0.45); padding: 16px; }
+#panel, #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(13,11,26,0.45); height: 100dvh;
+  padding: max(12px, env(safe-area-inset-top)) var(--edge) max(12px, env(safe-area-inset-bottom));
+}
+#panel .card, #start .card, #menu, #export {
+  overflow-y: auto; overscroll-behavior: contain; max-height: 100%;
+}
+#menu, #export {
+  bottom: var(--dock-offset, 84px);
+  max-height: calc(100dvh - var(--dock-offset, 84px) - max(8px, env(safe-area-inset-top)));
+  max-width: calc(100vw - 2 * var(--edge));
+}
 #panel .card, #start .card { max-width: 440px; width: 100%; padding: 20px 22px; line-height: 1.75; font-size: 14px; }
 #panel h2, #start h1 { margin: 2px 0 8px; font-size: 20px; }
 #panel .tag { display: inline-block; font-size: 11px; color: #1b1a33; background: var(--accent); border-radius: 3px; padding: 0 6px; }
@@ -66,7 +78,20 @@ html, body {
 #s-pause, #o-more { display: none; }
 #s-pause.show { display: inline-block; }
 /* 書き出しパネル（下部バーの上）と録画中の表示 */
-#export { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(118px + env(safe-area-inset-bottom)); width: min(440px, calc(100vw - 24px)); padding: 10px 12px; font-size: 13px; }
+#export { position: fixed; left: 50%; transform: translateX(-50%); width: min(666px, calc(100vw - 24px)); padding: 10px 12px; font-size: 13px; }
+#x-preview { margin: 0 0 10px; }
+#x-preview #view {
+  position: static; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 4px;
+  pointer-events: none;
+}
+#x-preview figcaption { margin-top: 4px; color: var(--muted); font-size: 11px; text-align: center; }
+body:has(#x-preview #view) :is(#joy, #help, #prompt) { visibility: hidden; }
+@media (min-width: 540px) and (max-height: 540px) {
+  #export { display: grid; grid-template-columns: 3fr 2fr; column-gap: 12px; }
+  #export .ex-head { grid-column: 1 / -1; }
+  #x-preview { grid-row: 2 / 4; margin: 0; }
+  #export .ex-row { align-content: start; }
+}
 #export .ex-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 #export .ex-head span { flex: 1; font-size: 11px; color: var(--muted); }
 #export .ex-row { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -83,8 +108,8 @@ html, body {
 .fade { transition: opacity 0.5s ease; }
 body.ui-idle .fade { opacity: 0; pointer-events: none; }
 body.ui-idle #joy.fade:not(.active) { opacity: 0; } /* 待機中のスティックの目印も消す（触れれば出る） */
-#bar.dock { left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom)); width: auto; max-width: none; flex-wrap: nowrap; gap: 2px; padding: 4px; border-radius: 999px; }
-#bar.dock button { width: 40px; height: 40px; padding: 0; font-size: 18px; border-radius: 50%; }
+#bar.dock { left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom)); width: max-content; max-width: calc(100vw - 2 * var(--edge)); flex-wrap: nowrap; gap: 2px; padding: 4px; border-radius: 999px; }
+#bar.dock button { min-width: 0; width: 40px; height: 40px; padding: 0; font-size: 18px; border-radius: 50%; }
 #bar.dock #o-more { display: inline-block; } /* ドックでは設定ボタンを常に出す */
 #bar.dock .sep { width: 1px; align-self: stretch; margin: 6px 3px; background: var(--line); }
 #menu { position: fixed; left: 50%; transform: translateX(-50%); width: min(420px, calc(100vw - 24px)); padding: 10px 12px; font-size: 13px; }
@@ -115,5 +140,6 @@ body.ui-idle #joy.fade:not(.active) { opacity: 0; } /* 待機中のスティッ�
   #prompt { top: auto; bottom: calc(150px + env(safe-area-inset-bottom)); font-size: 15px; padding: 12px 18px; }
   #prompt kbd { display: none; }
   #toast { top: calc(120px + env(safe-area-inset-top)); }
-  #export { bottom: calc(150px + env(safe-area-inset-bottom)); }
 }
+
+#bar.dock button:disabled { opacity: 0.4; cursor: default; }

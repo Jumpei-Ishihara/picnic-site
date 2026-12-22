@@ -1,0 +1,36 @@
+--- a/engine/trees.js
++++ b/engine/trees.js
+@@ -183,6 +183,15 @@
+           g.add(b);
+         }
+       }
++      // 幹・枝はこの木が所有する静的な形状。風で動く葉と共有形状は結合しない。
++      const parts = g.children.map(m => {
++        m.updateMatrix();
++        return m.geometry.applyMatrix4(m.matrix);
++      });
++      g.clear();
++      const wood = new THREE.Mesh(merge(parts), trunkMat);
++      wood.castShadow = wood.receiveShadow = true;
++      g.add(wood);
+       g.add(foliage);
+       sway.push({ obj: foliage, amp: 0.008 + 0.006 / r, phase: rnd() * 6 });
+       scene.add(g);
+@@ -205,7 +214,7 @@
+       bucket(trunkParts, tile(t.x, t.z)).push(tg);
+     }
+   }
+-  const merge = list => {
++  function merge(list) {
+     let nv = 0, ni = 0;
+     // list の要素は BufferGeometry か、頂点の配列だけ { pos, nor }（番号なし）
+     const verts = g => (g.isBufferGeometry ? g.attributes.position.count : g.pos.length / 3);
+@@ -225,7 +234,7 @@
+     geo.setIndex(new THREE.BufferAttribute(idx, 1));
+     geo.computeBoundingSphere();
+     return geo;
+-  };
++  }
+   const farMeshes = [];
+   for (const [key, parts] of farParts) {
+     const [pal, light] = key.split('|').map(Number);

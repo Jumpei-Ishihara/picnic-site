@@ -7,7 +7,7 @@ const out=path.resolve(__dirname,'..',process.env.PONY_OUT||'docs/pony-validatio
   const session=await browser.target().createCDPSession();await session.send('Browser.setDownloadBehavior',{behavior:'deny'});
   for(const name of ['picnic','edogawa','myoden','myoden-far']){
    const page=await browser.newPage();await page.setViewport({width:1280,height:720});const errors=[];page.on('pageerror',e=>errors.push(e.message));
-   await page.setRequestInterception(true);page.on('request',r=>r.url()==='https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js'?r.respond({status:200,contentType:'application/javascript',headers:{'access-control-allow-origin':'*'},body:fs.readFileSync('/private/tmp/picnic-three-r160.js','utf8')}):r.continue());
+   await page.setRequestInterception(true);page.on('request',r=>require('./local-three.cjs').matches(r.url())?require('./local-three.cjs').respond(r):r.continue());
    await page.evaluateOnNewDocument(()=>{window.requestAnimationFrame=()=>0;});
    await page.goto(`http://127.0.0.1:8790/${name}.html#debug`,{waitUntil:'networkidle0'});const key=name==='edogawa'?'__edo':'__'+name.replaceAll('-','');
    await page.waitForFunction(key=>!!window[key],{polling:100},key);

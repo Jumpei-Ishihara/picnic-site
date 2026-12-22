@@ -53,7 +53,9 @@ export function createLeafKit({ loop = 6, softDapple = false } = {}) {
       sh.fragmentShader = 'varying vec3 vLeafL;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
         {
           float n = fract(sin(dot(floor(vLeafL * 5.0), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-          diffuseColor.rgb *= n < 0.22 ? 0.8 : (n > 0.86 ? 1.18 : 1.0);
+          // 房の奥は青緑、外側は日を透かした黄緑。
+          diffuseColor.rgb *= n < 0.24 ? vec3(0.72,0.82,0.86) :
+            (n > 0.83 ? vec3(1.30,1.21,1.04) : vec3(1.0));
         }`);
     };
     mat.customProgramCacheKey = () => 'leaf';
@@ -88,7 +90,15 @@ export function createForest({ scene, toon, trees, heightAt, detail, kit, seed =
   const rnd = mulberry32(seed);
   const W0 = Math.PI * 2 / loop;
   const trunkMat = toon({ color: '#5b4632' });
-  const leafGeo = new THREE.IcosahedronGeometry(1, 1);
+  // 近景用の一つの樹冠を共有。継ぎ目の重複頂点は同じ方向なら同じ長さに。
+  const leafGeo = new THREE.IcosahedronGeometry(1, 2);
+  const points = leafGeo.attributes.position;
+  for (let i=0; i<points.count; i++) {
+    const x=points.getX(i), y=points.getY(i), z=points.getZ(i);
+    const scale = 1 + 0.11*Math.sin(7*x + 4*y)*Math.cos(9*z - 3*y) + 0.06*Math.sin(12*y + z);
+    points.setXYZ(i, x*scale, y*scale, z*scale);
+  }
+  leafGeo.computeVertexNormals();
   const farLeafGeo = new THREE.IcosahedronGeometry(1, 0); // 遠くは面を少なく
   const mats = palettes.map(([d, l]) => [kit.leafify(toon({ color: d, flatShading: true })), kit.leafify(toon({ color: l, flatShading: true }))]);
   // 季節の色の材質（色の組ごとに 1 つ）
@@ -163,6 +173,15 @@ export function createForest({ scene, toon, trees, heightAt, detail, kit, seed =
           b.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
           b.castShadow = true;
           g.add(b);
+          // 裸木は枝先で二股に分かれる。幹のまわりを回る向きに少しずつずらす。
+          for (const side of [-1,1]) {
+            const twig = new THREE.Vector3(cx - side*cz, r*0.72, cz + side*cx).normalize();
+            const len = r * (side > 0 ? 0.32 : 0.23);
+            const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.009, trunkR*0.16, len, 3), trunkMat);
+            tip.position.copy(to).addScaledVector(twig,len/2);
+            tip.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),twig);
+            g.add(tip);
+          }
           continue;
         }
         const m = new THREE.Mesh(leafGeo, cy > h + r * 0.4 ? mats[pal][1] : mats[pal][0]);
@@ -183,6 +202,19 @@ export function createForest({ scene, toon, trees, heightAt, detail, kit, seed =
           g.add(b);
         }
       }
+      // 幹・枝はこの木が所有する静的な形状。風で動く葉と共有形状は結合しない。
+      // 落葉後は枝の受影が目立つため、幹だけが影を受ける元の設定を保つ。
+      if (bare) g.remove(trunk);
+      const parts = g.children.map(m => {
+        m.updateMatrix();
+        return m.geometry.applyMatrix4(m.matrix);
+      });
+      g.clear();
+      const wood = new THREE.Mesh(merge(parts), trunkMat);
+      wood.castShadow = true;
+      wood.receiveShadow = !bare;
+      if (bare) g.add(trunk);
+      g.add(wood);
       g.add(foliage);
       sway.push({ obj: foliage, amp: 0.008 + 0.006 / r, phase: rnd() * 6 });
       scene.add(g);
@@ -205,7 +237,7 @@ export function createForest({ scene, toon, trees, heightAt, detail, kit, seed =
       bucket(trunkParts, tile(t.x, t.z)).push(tg);
     }
   }
-  const merge = list => {
+  function merge(list) {
     let nv = 0, ni = 0;
     // list の要素は BufferGeometry か、頂点の配列だけ { pos, nor }（番号なし）
     const verts = g => (g.isBufferGeometry ? g.attributes.position.count : g.pos.length / 3);
@@ -225,7 +257,7 @@ export function createForest({ scene, toon, trees, heightAt, detail, kit, seed =
     geo.setIndex(new THREE.BufferAttribute(idx, 1));
     geo.computeBoundingSphere();
     return geo;
-  };
+  }
   const farMeshes = [];
   for (const [key, parts] of farParts) {
     const [pal, light] = key.split('|').map(Number);

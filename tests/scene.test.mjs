@@ -2,6 +2,34 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
+import { fmtTime, sceneKey } from '../engine/ui.js';
+
+test('time labels and filename minutes agree across the full slider and midnight', () => {
+  for (let minute = 0; minute <= 1440; minute += 3) {
+    const hour = ((minute / 60) % 24 + 24) % 24;
+    const expected = new Date(minute * 60000).toISOString().slice(11, 16);
+    assert.equal(fmtTime(hour), expected);
+    assert.equal(fmtTime(hour).replace(':', ''), expected.replace(':', ''));
+  }
+  assert.equal(fmtTime(23 + 3599/3600), '23:59');
+  assert.equal(fmtTime(24), '00:00');
+  assert.equal(fmtTime(-.05), '23:57');
+  assert.equal(fmtTime(4.65 - 1/3600), '04:38');
+});
+
+test('scene keys respect browser shortcuts, composition and focused controls', () => {
+  for (const code of ['KeyP','KeyR','Digit6','KeyB']) {
+    assert.ok(sceneKey({code}));
+    for (const flag of ['ctrlKey','metaKey','altKey','shiftKey','isComposing','defaultPrevented'])
+      assert.equal(sceneKey({code, [flag]:true}), false);
+  }
+  const target = { closest: () => ({}) };
+  assert.ok(!sceneKey({code:'ArrowRight', target}));
+  assert.ok(sceneKey({code:'Escape', target}));
+  assert.ok(!sceneKey({code:'Escape', target, isComposing:true}));
+  for (const code of ['ShiftLeft','ShiftRight','KeyW','ArrowUp']) assert.ok(sceneKey({code, shiftKey:true}));
+});
+
 function vec() { return { set() {} }; }
 test('grass skips stationary placement work and uploads but continues wind time', async () => {
   const src = (await fs.readFile(new URL('../real/js/grass.js', import.meta.url), 'utf8')).replace("import * as THREE from 'three';", '').replaceAll('export ', '');
@@ -67,7 +95,7 @@ test('picnic keyboard blocks scene actions while capturing but permits recording
   const action = name => () => actions.push(name);
   const capture = { busy: true, recording: false, stopVideo: action('stop') };
   const controls = { mode: 'walk', togglePause: action('pause') };
-  const scope = { window: { addEventListener: (k, f) => { keydown = f; } }, started: true, capture, controls, sitting: false, player: { x: 0, z: 0 }, interact: action('interact'), setSitting: action('sit'), sitOnBlanket: action('view1'), lieDown: action('view2'), sunsetView: action('view3'), goBridge: action('view4'), skipStone: action('stone'), exportPNG: action('png'), recordLoop: action('record') };
+  const scope = { sceneKey, window: { addEventListener: (k, f) => { keydown = f; } }, started: true, capture, controls, sitting: false, player: { x: 0, z: 0 }, interact: action('interact'), setSitting: action('sit'), sitOnBlanket: action('view1'), lieDown: action('view2'), sunsetView: action('view3'), goBridge: action('view4'), skipStone: action('stone'), exportPNG: action('png'), recordLoop: action('record') };
   vm.runInNewContext(handler, scope);
   const key = code => keydown({ code, repeat: false, preventDefault() {} });
   for (const recording of [false, true]) {
@@ -127,7 +155,48 @@ test('all picnic pages use shared picnic shell and wire fixed-timestep renderAt 
     assert.match(html, /import\s*\{[^}]*mountPicnicShell[^}]*\}\s*from\s*['"]\.\/engine\/shell\.js['"]/, file);
     assert.match(html, /mountPicnicShell\s*\(/, file);
     assert.doesNotMatch(html, /<div id="export" class="box hidden">/, `${file}: export modal markup should come from engine/shell.js`);
-    assert.match(html, /renderAt\s*:/, file);
-    assert.match(html, /capture\.fixedTimestep/, file);
+    const runtime = file === 'picnic.html' ? html : await fs.readFile(new URL('../engine/pixel-scene.js', import.meta.url), 'utf8');
+    if (runtime !== html) assert.match(html, /createPixelScene\(\{/);
+    assert.match(runtime, /renderAt\s*:/, file);
+    assert.match(runtime, /capture\.fixedTimestep/, file);
   }
+});
+
+import { validateSite, loadSite, resolveView } from '../engine/site.js';
+import { createFrameClock } from '../engine/frame-clock.js';
+
+test('site contract validates every release scene, including metric grids and tide order', async () => {
+  for (const id of ['myoden', 'myoden-far', 'nagisa', 'edogawa']) {
+    const data = JSON.parse(await fs.readFile(new URL('../scenes/' + id + '/scene.json', import.meta.url)));
+    assert.equal(validateSite(id, data), data);
+    for (const edit of [
+      d => d.version++, d => d.frame.origin.tp = null, d => d.frame.axes = 'feet',
+      d => d.files.mid.step++, d => d.files.near.w = 0, d => d.frame.upstreamBearing = 360,
+      d => d.viewpoints.lunch.pitch = NaN, d => d.attribution = [],
+      ...(id === 'myoden-far' ? [d => d.water.tides.high = -100] : [])
+    ]) {
+      const copy = structuredClone(data);
+      edit(copy);
+      assert.throws(() => validateSite(id, copy), /不正/);
+    }
+  }
+  await assert.rejects(loadSite('nagisa', 'data:application/json,{}#'), /不正/);
+});
+
+test('frame sampling does not advance traffic or change the saved pose', () => {
+  const clock = createFrameClock(6);
+  clock.advance(1.25);
+  for (let i = 0; i < 180; i++) assert.equal(clock.sample(i/30).loopT, i/30);
+  assert.equal(clock.sample(6).loopT, 0);
+  assert.deepEqual(clock.sample(), {elapsed:1.25,traffic:1.25,loopT:1.25});
+  assert.throws(() => createFrameClock(0));
+});
+
+test('moved camp uses relative yaw, seasonal sunset uses the astronomical bearing', () => {
+  const v = Object.freeze({x:4,z:8,bearing:115,pitch:-5,eye:0.75,hour:12});
+  const sun = { sunset:17, sunAt:h => ({azimuth:h*10}), yawOfBearing:b => -b };
+  const camp = { fromHome:(x,z,yaw) => ({x:x+1,z:z-3,yaw:yaw+30}) };
+  assert.deepEqual(resolveView('lunch',v,'summer',sun,camp).pose, { x:5,z:5,yaw:-85 });
+  assert.equal(resolveView('sunset',v,'summer',sun,null).pose.yaw,-168);
+  assert.equal(resolveView('sunset',v,'autumn',sun,null).hour,12);
 });

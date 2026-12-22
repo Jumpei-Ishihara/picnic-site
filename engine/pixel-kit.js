@@ -61,7 +61,7 @@ export function createToon(levels = [115, 185, 255]) {
   const gradientMap = new THREE.DataTexture(new Uint8Array(levels), levels.length, 1, THREE.RedFormat);
   gradientMap.magFilter = gradientMap.minFilter = THREE.NearestFilter;
   gradientMap.needsUpdate = true;
-  return (p = {}) => new THREE.MeshToonMaterial({ gradientMap, ...p });
+  return ({ flatShading, ...p } = {}) => new THREE.MeshToonMaterial({ gradientMap, ...p });
 }
 
 // ---------------------------------------------------------------------------

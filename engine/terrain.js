@@ -12,19 +12,14 @@ import { hash2, valueNoise, bakeGroundPixels } from './terrain-bake.js';
  * @returns {Promise<{w:number, h:number, x0:number, z0:number, step:number, y:Float32Array, cls:Uint8Array}>}
  */
 export async function loadHeightField(url, { x0, z0, step, originTP }) {
-  const blob = await (await fetch(url, { cache: 'no-cache' })).blob();
-  const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  const [cv, g] = makeCanvas(bmp.width, bmp.height);
-  g.drawImage(bmp, 0, 0);
-  const px = g.getImageData(0, 0, bmp.width, bmp.height).data;
-  const n = bmp.width * bmp.height;
+  const { width: w, height: h, data: px } = await loadRGBA(url);
+  const n = w * h;
   const y = new Float32Array(n), cls = new Uint8Array(n);
   for (let k = 0; k < n; k++) {
     y[k] = (px[k * 4] * 256 + px[k * 4 + 1]) / 100 - 10 - originTP;
     cls[k] = px[k * 4 + 2];
   }
-  cv.width = cv.height = 0;
-  return { w: bmp.width, h: bmp.height, x0, z0, step, y, cls };
+  return { w, h, x0, z0, step, y, cls };
 }
 
 // 格子の値を双一次補間（範囲外は端の値）
@@ -75,14 +70,14 @@ export const MID_LOOKS = {
 export async function createHeightTerrain({ scene, data, baseUrl, material, ppm = 8, midStep = 2, blend = 6, looks = GROUND_LOOKS, midLooks = MID_LOOKS, photoMix = 0.6, midPhotoClasses = ['grass', 'pitch'] }) {
   const originTP = data.frame.origin.tp;
   const N = data.files.near, M = data.files.mid;
-  const [near, mid] = await Promise.all([
+  const [near, mid, groundCls, groundColor, photo] = await Promise.all([
     loadHeightField(baseUrl + N.height, { ...N, originTP }),
-    loadHeightField(baseUrl + M.height, { ...M, originTP })
+    loadHeightField(baseUrl + M.height, { ...M, originTP }),
+    loadGroundClasses(baseUrl + N.ground, data.ground),
+    N.groundColor ? loadRGB(baseUrl + N.groundColor, N.w, N.h) : null,
+    M.color ? loadRGBA(baseUrl + M.color.file) : null
   ]);
-  // 地面の種類（ground.png の色 → 番号）
   const groundNames = data.ground.map(g => g.name);
-  const groundCls = await loadGroundClasses(baseUrl + N.ground, data.ground);
-  const groundColor = N.groundColor ? await loadRGB(baseUrl + N.groundColor, N.w, N.h) : null;
   const nx1 = N.x0 + (N.w - 1) * N.step, nz1 = N.z0 + (N.h - 1) * N.step;
 
   const midAt = (x, z) => sampleField(mid, x, z);
@@ -137,7 +132,6 @@ export async function createHeightTerrain({ scene, data, baseUrl, material, ppm 
   if (M.color) {
     // 中景の色を 2 m ごとのテクスチャに：種類の色に、写真の色を混ぜる（河川敷の内野・道・水際の植え込みが見える）
     const C = M.color;
-    const photo = await loadRGBA(baseUrl + C.file);
     const [cv, g] = makeCanvas(C.w, C.h);
     const img = g.createImageData(C.w, C.h);
     const col = new THREE.Color();
@@ -186,12 +180,7 @@ export async function createHeightTerrain({ scene, data, baseUrl, material, ppm 
 
 // 1 m ごとの色の画像を読み、3×3 でならす（車や影の点を消す）
 async function loadRGB(url, w, h) {
-  const blob = await (await fetch(url, { cache: 'no-cache' })).blob();
-  const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  const [cv, g] = makeCanvas(bmp.width, bmp.height);
-  g.drawImage(bmp, 0, 0);
-  const px = g.getImageData(0, 0, bmp.width, bmp.height).data;
-  cv.width = cv.height = 0;
+  const { data: px } = await loadRGBA(url);
   const out = new Float32Array(w * h * 3);
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
     let r = 0, gg = 0, b = 0, n = 0;
@@ -206,29 +195,31 @@ async function loadRGB(url, w, h) {
   return out;
 }
 
-// 透明度つきの画像をそのまま読む（中景の写真の色）
+// 標高と分類も色変換なしで読む。並列デコード中の一時画像は転写後すぐに解放する。
 async function loadRGBA(url) {
-  const blob = await (await fetch(url, { cache: 'no-cache' })).blob();
+  const response = await fetch(url, { cache: 'no-cache' });
+  if (!response.ok) throw Error(`地形画像を取得できません（${response.status}） ${url}`);
+  const blob = await response.blob();
   const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  const [cv, g] = makeCanvas(bmp.width, bmp.height);
-  g.drawImage(bmp, 0, 0);
-  const d = g.getImageData(0, 0, bmp.width, bmp.height);
-  cv.width = cv.height = 0;
-  return d;
+  let cv;
+  try {
+    const [canvas, g] = makeCanvas(bmp.width, bmp.height);
+    cv = canvas;
+    g.drawImage(bmp, 0, 0);
+    return g.getImageData(0, 0, bmp.width, bmp.height);
+  } finally {
+    bmp.close();
+    if (cv) cv.width = cv.height = 0;
+  }
 }
 
 // 地面の種類を ground.png の色から読む
 async function loadGroundClasses(url, ground) {
-  const blob = await (await fetch(url, { cache: 'no-cache' })).blob();
-  const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  const [cv, g] = makeCanvas(bmp.width, bmp.height);
-  g.drawImage(bmp, 0, 0);
-  const px = g.getImageData(0, 0, bmp.width, bmp.height).data;
+  const { data: px } = await loadRGBA(url);
   const lut = new Map(ground.map(gr => [parseInt(gr.color.slice(1), 16), gr.id]));
   const other = ground.find(gr => gr.name === 'other')?.id ?? 0;
-  const out = new Uint8Array(bmp.width * bmp.height);
+  const out = new Uint8Array(px.length / 4);
   for (let k = 0; k < out.length; k++) out[k] = lut.get((px[k * 4] << 16) | (px[k * 4 + 1] << 8) | px[k * 4 + 2]) ?? other;
-  cv.width = cv.height = 0;
   return out;
 }
 
@@ -268,7 +259,8 @@ function bakeGroundTexture(job) {
   const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
   const parts = Array.from({ length: n }, (_, i) => [Math.floor(H * i / n), Math.floor(H * (i + 1) / n)]);
   const ready = Promise.all(parts.map(rows => runWorkerTask({
-    url: new URL('./terrain-bake-worker.js', import.meta.url), job: { ...job, rows },
+    createWorker: () => new Worker(new URL('./terrain-bake-worker.js', import.meta.url), { type: 'module' }),
+    job: { ...job, rows },
     fallback: bakeGroundPixels, apply: put
   }))).then(() => { tex.needsUpdate = true; });
   // Scene assembly awaits ready later. Observe early rejection now while keeping
