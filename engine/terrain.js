@@ -71,14 +71,20 @@ export const MID_LOOKS = {
 export async function createHeightTerrain({ scene, data, baseUrl, material, ppm = 8, midStep = 2, blend = 6, looks = GROUND_LOOKS, midLooks = MID_LOOKS, photoMix = 0.6, midPhotoClasses = ['grass', 'pitch'] }) {
   const originTP = data.frame.origin.tp;
   const N = data.files.near, M = data.files.mid;
-  const [near, mid, groundCls, groundColor, photo] = await Promise.all([
+  // 近景のテクスチャには中景の標高・写真を使わない。届いた地面から先に焼く。
+  const groundNames = data.ground.map(g => g.name);
+  const surface = Promise.all([
+    loadGroundClasses(baseUrl + N.ground, data.ground),
+    N.groundColor ? loadRGB(baseUrl + N.groundColor, N.w, N.h) : null
+  ]).then(([groundCls, groundColor]) => ({
+    groundCls, ground:bakeGroundTexture({ N, groundCls, groundNames, looks, ppm, groundColor, photoMix })
+  }));
+  const [near, mid, {groundCls, ground}, photo] = await Promise.all([
     loadHeightField(baseUrl + N.height, { ...N, originTP }),
     loadHeightField(baseUrl + M.height, { ...M, originTP }),
-    loadGroundClasses(baseUrl + N.ground, data.ground),
-    N.groundColor ? loadRGB(baseUrl + N.groundColor, N.w, N.h) : null,
+    surface,
     M.color ? loadRGBA(baseUrl + M.color.file) : null
   ]);
-  const groundNames = data.ground.map(g => g.name);
   const nx1 = N.x0 + (N.w - 1) * N.step, nz1 = N.z0 + (N.h - 1) * N.step;
 
   const midAt = (x, z) => sampleField(mid, x, z);
@@ -110,7 +116,6 @@ export async function createHeightTerrain({ scene, data, baseUrl, material, ppm 
   }
 
   // ---- 近景のメッシュ（1 m 間隔）とテクスチャ
-  const ground = bakeGroundTexture({ N, groundCls, groundNames, looks, ppm, groundColor, photoMix });
   const nearMesh = new THREE.Mesh(
     gridGeometry(N.w, N.h, N.x0, N.z0, N.step, heightAt),
     material({ map: ground.tex })

@@ -218,3 +218,21 @@ test('moved camp uses relative yaw, seasonal sunset uses the astronomical bearin
   assert.equal(resolveView('sunset',v,'summer',sun,null).pose.yaw,-168);
   assert.equal(resolveView('sunset',v,'autumn',sun,null).hour,12);
 });
+
+import { landing, validVisit } from '../engine/visit.js';
+
+test('a visit must be recent, intended for this page, finite and within bounds', () => {
+  const v = { id:'1', url:'a', at:1000, x:1, z:2, yaw:3, pitch:0, eye:.75, hour:16.85, auto:false, hash:'#debug' };
+  const valid = changes => validVisit({...v,...changes},'1','a',1500);
+  assert.ok(valid({}));
+  for (const bad of [{url:'b'},{id:'2'},{at:-120000},{at:2000},{hour:25},{x:Infinity},{eye:-1},{pitch:2},{auto:1}])
+    assert.equal(valid(bad),false);
+});
+
+test('a flooded path uses a nearby landing, then the safe camp', () => {
+  const camp = { x:99,z:0 };
+  const water = { solidAt:x => x < 2 };
+  assert.deepEqual(landing(3,0,water,camp),{x:3,z:0});
+  assert.deepEqual(landing(0,0,water,camp),{x:2,z:0,moved:true});
+  assert.deepEqual(landing(-40,0,water,camp),{x:99,z:0,moved:true});
+});

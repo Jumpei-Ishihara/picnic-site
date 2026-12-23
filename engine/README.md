@@ -42,7 +42,10 @@ Three.js r187を使います。Viteはnpm、直配信は各HTMLのimportmapか�
 | `worker-task.js` | Workerの生成・送信・実行・期限切れの代替処理と終了 | `runWorkerTask` |
 | `legacy-export.js` | 旧2D・旧3Dの確定保存名・ブラウザ保存要求・結果不明の表示、古い応答の排除 | `updateLegacyExportStatus` |
 | `export-ui.js` | 5場面共通の書き出しUI、失敗時復旧、結果リンクの寿命管理 | `bindExportUI` `createExportUI` |
-| `capture.js` | PNG とループ動画の書き出し（320×180 を 4 倍して 1280×720）。~/Downloads へはブリッジ経由、無ければブラウザのダウンロード | `createCapture` |
+| `panels.js`・`dock.js` | パネルの排他制御、操作説明、実在地点の操作バー | `bindPanels` `createDock` |
+| `motion.js` | カメラの動きの低減、見回しボタン | `bindMotion` |
+| `visit.js` | 季節・潮位・画質、版切り替え、同一タブの一度限りの復元 | `bindVisit` `landing` |
+| `capture.js` | PNG とループ動画の書き出し。動画は320×180を4倍、PNGは実在地点で比率選択可。~/Downloads へはブリッジ経由、無ければブラウザのダウンロード | `createCapture` |
 | `ui.js` + `ui.css` | 下部バー、通知、時刻スライダー、パネル、スタート画面、スティックの見た目 | `bindButton` `createToast` `bindTimeControls` `fmtTime` |
 
 ## 最小の組み立て方
@@ -98,12 +101,12 @@ requestAnimationFrame(function frame(now) {
 - `#menu` と `#export` は `placeAboveDock` でバーの上に配置する。ピクニックの5場面では `bindExportUI` が開閉をまとめて扱う。保存範囲を表示する間だけ `#view` を `#x-preview` に移し、閉じるときや録画前に元の親と順序に戻す。
 - キーボード操作の入口では `sceneKey(event)` を確認する。押下状態の解除にはこの判定を使わない。
 - `#hud-tl`（`.title` と `#loc`）：左上の場所表示
-- `#bar`：下部バー。`.group` で区切り、スマホでは `.opts` を ⚙️（`#o-more`）の中にしまう
+- `#bar`：下部バー。実在地点は拠点・景色・時刻・撮影（ドット絵版）・設定。狭い画面は時刻を景色内に移す
   - `#m-walk` `#m-stroll` `#s-pause`：モード切替と一時停止（`#s-pause.show` で表示）
   - `#time-label` `#time` `#t-auto`：時刻（`bindTimeControls` で結びつける）
 - `#prompt`：近づいたときの「E: 入る」ボタン
 - `#toast`：通知（`createToast`）
-- `#help`：PC向けの操作説明（スマホでは非表示）
+- `#help`：PC向けのヒント。設定内の操作説明は全幅共通の `#guide`
 - `#joy` > `#joy-knob` + `#joy-label`：スマホのスティック（`createPlayerController` に要素を渡す）
 - `#panel` > `.card`（`.tag` `h2` `#p-close`）：入ったときの内容パネル
 - `#start` > `.card`（`.btns`）：スタート画面
@@ -155,7 +158,7 @@ node tools/export_server.js
 - 許可Origin（既定は localhost:8790 / 127.0.0.1:8790）でブリッジ（`tools/export_server.js`）が動いていれば、書き出したファイルを ~/Downloads に直接保存します。`.mp4` は ffmpeg で H.264 に変換されます。通常起動は待機のみで、旧版の明示生成には `--generate-legacy` を使います。
 - ブリッジが無ければ、ブラウザのダウンロードとして保存します（形式はブラウザ次第で mp4 または webm）。
 - 録画中は `capture.elapsed()` を場面の時計にしてください（0 秒から始まるので、周期の倍数の長さなら最初と最後がつながります）。描画のたびに `capture.frame()` を呼びます。カメラは `controls.settle()` で静止させます。
-- 表示寸法は書き出し、プレビュー、通常画面の順に優先します。書き出しとプレビューは `createCapture` の同じ `source`（既定320×180）を使います。PNGの保存後もプレビューを継続し、パネルを閉じた時点の画面サイズで通常の画角を再計算します。
+- 表示寸法は書き出し、プレビュー、通常画面の順に優先します。書き出しとプレビューは `createCapture` の同じ描画寸法を使います。実在地点は `photoFrame` で通常画面の投影と保存寸法を分け、縦9対16なら180×320を720×1280に拡大します。PNGの保存後もプレビューを継続し、パネルを閉じた時点の画面サイズで通常の画角を再計算します。
 - 録画の接続確認を待っている間も `stopVideo()` で中止できます。保存を開始した後は完了を待ちます。
 
 ## 注意

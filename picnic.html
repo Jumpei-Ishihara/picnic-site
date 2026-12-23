@@ -724,7 +724,6 @@
     // 設定メニューと書き出しパネルは、ドックのすぐ上に1つだけ開く
     const menuEl = document.getElementById('menu');
     btn('m-mode', () => { setSitting(false); controls.setMode(controls.mode === 'walk' ? 'stroll' : 'walk'); });
-    btn('o-help', el => { document.getElementById('help').classList.toggle('hidden'); el.classList.toggle('on'); });
     const autoHide = createAutoHide({ isPinned: () => !menuEl.classList.contains('hidden') || !document.getElementById('export').classList.contains('hidden') || !started });
     // 視点（ほかの場面と同じ並び）：🧺 拠点に戻る（時刻はそのまま）・😴 寝っ転がる・🌇 夕日・🌉 太鼓橋
     btn('v-lunch', sitOnBlanket);

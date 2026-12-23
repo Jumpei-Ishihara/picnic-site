@@ -19,6 +19,7 @@
   <script type="module">
     import * as THREE from 'three';
     import { mountPicnicShell } from './engine/shell.js';
+    import { bindVisit } from './engine/visit.js';
     import { bindSceneStart, enterScene } from './engine/start-card.js';
     import { mulberry32, createToon, RAMP, rampify } from './engine/pixel-kit.js';
     import { createPixelRenderer } from './engine/pixel-renderer.js';
@@ -27,7 +28,7 @@
     import { createCollider } from './engine/collision.js';
     import { createPlayerController } from './engine/player.js';
     import { createPixelWater } from './engine/water.js';
-    import { getSeason, seasonalSunPath, SKY, seasonGroundLooks, seasonMidLooks, treeKind, treeHash, foliageColors, lifeSeason, bindSeasonUI, dateText, FAUNA } from './engine/season.js';
+    import { getSeason, seasonalSunPath, SKY, seasonGroundLooks, seasonMidLooks, treeKind, treeHash, foliageColors, lifeSeason, dateText, FAUNA } from './engine/season.js';
     import { createHeightTerrain } from './engine/terrain.js';
     import { createBackdrop } from './engine/backdrop.js';
     import { createBridge, createPowerLines, createHouses, railCorridor, windowTextures, apartmentWindows } from './engine/structures.js';
@@ -57,7 +58,7 @@
         { id: 'v-riverside', label: '🏞️', title: '元の席から橋と川面を眺める（6）', ariaLabel: '席から橋を見る' }
       ],
       creditHtml: '2026年10月18日の太陽と月の位置で描いています。<br>地形：国土地理院 基盤地図情報 数値標高モデル（DEM5A）を加工して作成 ／ 地面の種類：国土地理院 シームレス空中写真をもとに作成（地面の色は加工して作成） ／ 地図データ：© OpenStreetMap contributors',
-      exportNote: 'いまの視点と時刻のまま、1280×720 で書き出します。動画は最後と最初がつながるループです（電車・車・船は写りません）。公開するときは、⚙️ の下の出典を添えてください。',
+      exportNote: '画面の表示や操作ボタンは保存されません。動画には移動中の交通を含めません。公開の際は出典を添えてください。',
       startCard: {
         title: '🚲 妙典の岸のピクニック',
         paragraphs: [
@@ -69,7 +70,7 @@
           { id: 's-sunset', label: '🌇 夕日を見る', cls: 'sub' },
           { id: 's-walk', label: '🚶 自由に歩く', cls: 'sub' }
         ],
-        hint: 'PC: WASD で移動、ドラッグで見回し、クリックした場所へ歩く（水面なら波紋）、1〜6 で視点 ／ スマホ: 左半分をドラッグで移動、右半分をスワイプで見回し、タップした場所へ歩く（水面なら波紋） ／ 📷 で PNG・ループ動画に書き出せます ／ ⚙️ の「拠点」（B キー）で、シートを好きな場所へ移せます'
+        hint: 'PC: WASD で移動、ドラッグで見回し、クリックした場所へ歩く（水面なら波紋）、1〜6 で視点 ／ スマホ: 左半分をドラッグで移動、右半分をスワイプで見回し、タップした場所へ歩く（水面なら波紋） ／ 📷 で PNG・ループ動画に書き出せます ／ 「拠点」（B キー）で、シートを好きな場所へ移せます'
       }
     });
     const audio = createAudio();
@@ -83,7 +84,7 @@
     const rnd = mulberry32(11);
     const toon = createToon();
     const UB = data.frame.upstreamBearing;
-    const SEASON = getSeason('autumn'); // 季節（⚙️ の「季節」。既定は 10 月中旬）
+    const SEASON = getSeason('autumn'); // 季節（「時刻」の「季節」。既定は 10 月中旬）
 
     // ============================================================================
     // 描画・空・光
@@ -542,7 +543,8 @@
       navigation.setView(name, animate);
     }
     for (const k of Object.keys(views)) btn('v-' + k, () => setView(k, true));
-    bindSeasonUI(document.getElementById('season-row'), SEASON);
+    const visit = bindVisit({ season:SEASON.key, controls, tod, collider, base, setHour,
+      markView, toast, busy:() => capture.busy });
     for (const el of document.querySelectorAll('#start p, #credit')) el.innerHTML = el.innerHTML.replace('2026年10月18日', `${dateText(SEASON)}（${SEASON.label}）`);
     bindBaseCampUI({ base, toast, bind: btn, player: () => ({ x: player.x, z: player.z, yaw: player.yaw }), isEnabled: () => started && !capture.busy });
     addEventListener('keydown', e => {
@@ -560,7 +562,6 @@
     const autoHide = createAutoHide({ isPinned: () => !started || !menuEl.classList.contains('hidden') || !exportEl.classList.contains('hidden') });
     btn('o-line', el => { pixel.setOutline(!pixel.outline); el.classList.toggle('on', pixel.outline); });
     btn('o-px', el => { const s = pixel.pixelScale === 3 ? 4 : pixel.pixelScale === 4 ? 2 : 3; pixel.setPixelScale(s); el.textContent = `🔍 ×${s}`; });
-    btn('o-help', () => document.getElementById('help').classList.toggle('hidden'));
     btn('o-snd', el => { audio.init(); audio.setEnabled(!audio.enabled); el.classList.toggle('on', audio.enabled); el.textContent = audio.enabled ? '🔊 音' : '🔇 音'; });
     addEventListener('keydown', e => { if (sceneKey(e)) audio.init(); });
 
@@ -609,13 +610,13 @@
     const exportUI = bindExportUI({
       capture, controls, tod, toast, note: xNote, bridgeLabel: xBridge,
       panel: exportEl, recordingPanel: recEl, recordingTime: recTime, fileBase, loop: LOOP,
-      canvas, menu: menuEl, autoHide,
+      canvas, menu: menuEl, autoHide, visit, navigation,
     });
     const { png: exportPNG, record: recordLoop } = exportUI;
 
     // ============================================================================
     await start(terrain.ready);
-    startCard.ready(begin);
+    startCard.ready(begin, visit.resume);
 
     // 動作確認用（URL末尾に #debug を付けたときだけ）
     if (location.hash === '#debug') {

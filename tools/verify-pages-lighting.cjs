@@ -61,9 +61,9 @@ fs.mkdirSync(out,{recursive:true});
    scene.png=await save('#x-png','export');
    await page.waitForFunction(n=>window['__'+n].capture.state==='idle'&&!document.getElementById('x-png').disabled,{polling:100},name);
    // Exercise automatic-time restoration through the actual recording UI.
-   await page.click('#o-more');
+   await page.click(name === 'nagisa' ? '#o-time' : '#o-more');
    await page.click('#t-auto');
-   await page.click('#o-more');
+   await page.click(name === 'nagisa' ? '#o-time' : '#o-more');
    await page.click('#a-export');
    scene.autoBeforeVideo=await page.evaluate(n=>window['__'+n].tod.auto,name);assert.equal(scene.autoBeforeVideo,true);
    scene.video=await save('#x-v1','6s');

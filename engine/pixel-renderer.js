@@ -181,13 +181,13 @@ export function createPixelRenderer({ canvas, scene, camera, palette = MASTER_PA
   let preview = null;
   let fixed = null; // 書き出し中は決まった解像度で描く（例 320×180 → 4倍で 1280×720）
 
+  function screenSize() {
+    return { width:Math.max(160, Math.floor(window.innerWidth / pixelScale)),
+      height:Math.max(90, Math.floor(window.innerHeight / pixelScale)) };
+  }
   function resize() {
-    const size = fixed ?? preview;
-    if (size) { lowW = size.width; lowH = size.height; }
-    else {
-      lowW = Math.max(160, Math.floor(window.innerWidth / pixelScale));
-      lowH = Math.max(90, Math.floor(window.innerHeight / pixelScale));
-    }
+    const size = fixed ?? preview ?? screenSize();
+    lowW = size.width; lowH = size.height;
     canvas.style.objectFit = fixed ? 'contain' : ''; // 画面の比率が違っても歪めずに表示
     if (colorRT?.width === lowW && colorRT.height === lowH) return;
     renderer.setSize(lowW, lowH, false);
@@ -242,7 +242,7 @@ export function createPixelRenderer({ canvas, scene, camera, palette = MASTER_PA
   }
 
   return {
-    renderer, render, prepareShadows, resize, hideInNormalPass,
+    renderer, render, prepareShadows, resize, screenSize, hideInNormalPass,
     get size() { return { width: lowW, height: lowH }; },
     get pixelScale() { return pixelScale; },
     setPixelScale(s) { pixelScale = s; resize(); },

@@ -2,12 +2,13 @@
 
 // クリック後にフォーカスを外す（Space キーがボタンを押し直さないように）
 export const bindButton = (id, fn) =>
-  document.getElementById(id).addEventListener('click', e => { fn(e.currentTarget); e.currentTarget.blur(); });
+  document.getElementById(id).addEventListener('click', e => { fn(e.currentTarget); if (e.detail) e.currentTarget.blur(); });
 
 // Esc だけは操作部品にフォーカスしたままパネルを閉じられる。
 export function sceneKey(e) {
   if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return false;
   if (e.shiftKey && !/^(ShiftLeft|ShiftRight|Key[WASD]|Arrow(Up|Down|Left|Right))$/.test(e.code)) return false;
+  if (e.target?.matches?.('#bar.labeled button') && /^(Digit[1-9]|Key[WASDBPR]|Arrow|Shift)/.test(e.code)) return true;
   return e.code === 'Escape' || !(e.target?.isContentEditable ||
     e.target?.closest?.('input, textarea, select, button, a[href], [contenteditable]'));
 }
@@ -34,19 +35,28 @@ export function createToast(el) {
 
 // 時刻スライダー・表示・自動進行ボタンを時間帯と結びつける
 export function bindTimeControls({ tod, input, label, autoButton }) {
-  input.addEventListener('input', () => { tod.hour = parseFloat(input.value); });
-  if (autoButton) autoButton.addEventListener('click', () => {
-    tod.auto = !tod.auto;
-    autoButton.classList.toggle('on', tod.auto);
-    autoButton.blur();
+  function sync() {
+    autoButton?.classList.toggle('on',tod.auto);
+    autoButton?.setAttribute('aria-pressed',String(tod.auto));
+  }
+  let last;
+  function update() {
+    if (tod.auto) input.value = tod.hour.toFixed(2);
+    const value = fmtTime(tod.hour);
+    if (value === last) return;
+    label.textContent = last = value;
+    input.setAttribute('aria-valuetext',value.replace(':','時') + '分');
+  }
+  input.addEventListener('input', () => {
+    tod.auto = false;
+    tod.hour = parseFloat(input.value);
+    sync();
+    update();
   });
-  return {
-    // 毎フレーム：自動進行中はスライダーも動かす
-    update() {
-      if (tod.auto) input.value = tod.hour.toFixed(2);
-      label.textContent = fmtTime(tod.hour);
-    }
-  };
+  autoButton?.addEventListener('click', () => { tod.auto = !tod.auto; sync(); });
+  sync();
+  update();
+  return { update };
 }
 
 /**
@@ -56,7 +66,7 @@ export function bindTimeControls({ tod, input, label, autoButton }) {
  */
 export function createAutoHide({ idleMs = 2500, isPinned = () => false } = {}) {
   const body = document.body;
-  const pinned = () => isPinned() || document.activeElement?.closest?.('#bar, #menu, #export');
+  const pinned = () => isPinned() || document.activeElement?.closest?.('#bar, #menu, #export, #hud-tl');
   let timer = 0;
   const schedule = () => {
     clearTimeout(timer);
@@ -64,7 +74,7 @@ export function createAutoHide({ idleMs = 2500, isPinned = () => false } = {}) {
   };
   const show = () => { body.classList.remove('ui-idle'); schedule(); };
   const hide = () => { if (!pinned()) { clearTimeout(timer); body.classList.add('ui-idle'); } };
-  window.addEventListener('focusin', e => { if (e.target.closest?.('#bar, #menu, #export')) show(); });
+  window.addEventListener('focusin', e => { if (e.target.closest?.('#bar, #menu, #export, #hud-tl')) show(); });
   // ボタンを押していないマウスの動き＝UI を探している。ドラッグ中（見回し）は風景を見ている
   window.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && e.buttons === 0) show(); }, { passive: true });
   window.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('button, input, a, #menu, #export')) show(); }, { passive: true });
@@ -86,5 +96,7 @@ export function showStartupError(error) {
   const retry = document.createElement('button');
   retry.textContent = '再読み込み';
   retry.addEventListener('click', () => location.reload());
+  const list = document.querySelector?.('#start .places-link');
+  if (list) loading.append(list);
   loading.append(retry);
 }

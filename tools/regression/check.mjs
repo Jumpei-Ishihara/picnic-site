@@ -147,6 +147,15 @@ async function interactions(frame, w, a, name) {
     frame.width = width;
     frame.height = height;
     await wait(80);
+    // iOSはiframeの寸法とresizeによるWebGLの再設定が別フレームで確定する。
+    for (let i=0;i<50;i++) {
+      const canvas = el('view');
+      const size = a.pixel?.screenSize?.();
+      if (w.innerWidth === width && w.innerHeight === height &&
+          (!size || el('x-preview')?.contains(canvas) || (canvas.width === size.width && canvas.height === size.height))) return;
+      await wait(40);
+    }
+    throw Error('resize timeout ' + [width,height,w.innerWidth,w.innerHeight]);
   }
   function panel(node, bottom) {
     const rect = node.getBoundingClientRect();
@@ -166,7 +175,7 @@ async function interactions(frame, w, a, name) {
     if (el('s-lunch') && !baseline) {
       const box = card.getBoundingClientRect();
       check(el('bar').inert && !el('start').inert, name + ' start focus');
-      const first = el('s-lunch'), last = card.querySelector('.edition') ?? card.querySelector('summary');
+      const first = el('s-lunch'), last = card.querySelector('.places-link');
       first.focus();
       key(first, 'Tab', {key:'Tab',shiftKey:true});
       check(w.document.activeElement === last, name + ' reverse Tab');
@@ -223,15 +232,48 @@ async function interactions(frame, w, a, name) {
     a.base.reset();
     a.setView('lunch');
   }
-  el('o-more').click();
+  if (name !== 'picnic' && !baseline) {
+    for (const width of [320,390,640,641]) {
+      await resize(width,568);
+      a.controls.walkTo({x:a.player.x+2,z:a.player.z});
+      el('o-more').click();
+      check(!a.controls.walking, 'walk while opening menu');
+      el('o-help').click();
+      check(el('guide').offsetHeight && w.document.activeElement === el('guide-back'), 'guide ' + width);
+      panel(el('menu'),el('bar').getBoundingClientRect().top);
+      el('guide-back').click();
+      check(el('guide').hidden && w.document.activeElement === el('o-help'), 'guide return');
+      if (el('v-pony')) {
+        el('o-views').click();
+        const view = el(width % 2 ? 'v-pony' : 'v-cafe');
+        check(view.offsetHeight >= 44, 'destination hidden');
+        view.click();
+      }
+      else for (const type of ['pointerdown','pointerup'])
+        el('view').dispatchEvent(new w.PointerEvent(type,{pointerId:2,clientX:150,clientY:450,bubbles:true}));
+      check(el('menu').classList.contains('hidden') && !a.controls.walking, 'dismiss ' + name);
+    }
+  }
+  const labeled = !!el('o-time');
+  el(labeled ? 'o-time' : 'o-more').click();
+  if (labeled) {
+    check(el('bar').children.length === (a.capture ? 5 : 4),name + ' dock groups');
+    el('t-auto').click();
+    const h = a.tod.hour;
+    el('later').click();
+    check(!a.tod.auto && Math.abs(a.tod.hour-h-.05)<.026 && el('time').getAttribute('aria-valuetext').includes('時'), 'manual time ' + name);
+    el('earlier').click();
+    el('season-row').parentElement.open = true;
+  }
   for (const size of sizes) {
     await resize(...size);
     for (const button of el('bar').querySelectorAll('button')) {
       const r = button.getBoundingClientRect();
+      if (labeled) check(r.width >= 48 && r.height >= 48 && button.textContent.trim(),name + ' small button ' + button.id + ' ' + r.width);
       check(r.left >= 0 && r.right <= w.innerWidth, name + ' ' + button.id + ' overflow');
     }
     panel(el('menu'), el('bar').getBoundingClientRect().top);
-    check(el('time').getBoundingClientRect().top >= 0, name + ' time clipped');
+    check(el('time').offsetWidth && el('time').getBoundingClientRect().top >= 0, name + ' time clipped');
   }
   a.step?.(0);
   const before = pose();
@@ -258,6 +300,29 @@ async function interactions(frame, w, a, name) {
   check(a.controls.keys.KeyW, name + ' movement blocked');
   w.dispatchEvent(new w.KeyboardEvent('keyup', {code:'KeyW'}));
   check(!a.controls.keys.KeyW, name + ' stuck key');
+  if (labeled) {
+    el('o-more').click();
+    const motion = el('motion');
+    motion.value = 'less';
+    motion.dispatchEvent(new w.Event('change'));
+    el('look-toggle').click();
+    el('menu-close').click();
+    const yaw = a.player.yaw;
+    const buttons = el('look-pad').children;
+    check(buttons[1].offsetWidth >= 44, 'look button hidden');
+    buttons[1].click();
+    check(a.player.yaw > yaw, 'look left');
+    buttons[3].click();
+    a.controls.walkTo({x:a.player.x+3,z:a.player.z+2});
+    a.step(.05);
+    check(Math.abs(a.player.yaw-yaw)<1e-6 && !a.player.bobBlend && a.controls.reduced, 'motion reduction');
+    a.controls.resetInput();
+    el('o-more').click();
+    el('look-toggle').click();
+    motion.value = 'system';
+    motion.dispatchEvent(new w.Event('change'));
+    el('menu-close').click();
+  }
   if (!a.capture) return;
 
   await resize(390, 844);
@@ -265,19 +330,21 @@ async function interactions(frame, w, a, name) {
   const geometry = () => [view.width, view.height, a.camera.aspect, a.camera.fov].join('/');
   const normal = geometry(), elapsed = a.clock?.elapsed;
   el('a-export').click();
+  if (labeled) {
+    check(geometry() === normal, 'screen framing ' + [w.innerWidth,w.innerHeight,normal,geometry(),el('x-screen').getAttribute('aria-pressed')]);
+    el('x-wide').click();
+  }
   check(el('x-preview').contains(view) && view.width === 320 && view.height === 180 &&
     a.camera.aspect === 16/9 && a.clock?.elapsed === elapsed, name + ' preview projection');
 
   // Save through the real PNG path with an in-memory bridge, then compare all output pixels.
   const scratch = w.document.createElement('canvas');
-  scratch.width = 1280; scratch.height = 720;
-  const ctx = scratch.getContext('2d', {willReadFrequently:true});
-  ctx.imageSmoothingEnabled = false;
+  // 保存先と同じ不透明な2Dコンテキストで比較。WebKitの異なる描画経路での端数丸めを避ける。
+  const ctx = scratch.getContext('2d', {alpha:false});
   const read = image => {
-    ctx.drawImage(image, 0, 0, 1280, 720);
-    return ctx.getImageData(0, 0, 1280, 720).data;
+    ctx.drawImage(image, 0, 0, scratch.width, scratch.height);
+    return ctx.getImageData(0, 0, scratch.width, scratch.height).data;
   };
-  const expected = read(view);
   let blob, filename;
   const fetch = w.fetch;
   w.fetch = async (url, options) => {
@@ -289,13 +356,25 @@ async function interactions(frame, w, a, name) {
     }
     return fetch(url, options);
   };
-  try { await a.exportPNG(); } finally { w.fetch = fetch; }
-  check(blob && filename.includes('_2100_'), name + ' PNG time ' + filename);
-  const saved = await w.createImageBitmap(blob);
-  const actual = read(saved);
-  check(saved.width === 1280 && saved.height === 720 && actual.every((v,i) => v === expected[i]),
-    name + ' PNG differs from preview');
-  saved.close();
+  try {
+    const formats = labeled ? [['screen',591,1280],['tall',720,1280],['wide',1280,720]] : [['wide',1280,720]];
+    for (const [mode,width,height] of formats) {
+      if (labeled) el('x-' + mode).click();
+      check(el('x-v1').disabled === (mode !== 'wide'), 'video aspect');
+      scratch.width = width;
+      scratch.height = height;
+      ctx.imageSmoothingEnabled = false;
+      const expected = read(view);
+      blob = null;
+      await a.exportPNG();
+      check(blob && filename.includes('_2100_'), name + ' PNG time ' + filename);
+      const saved = await w.createImageBitmap(blob);
+      const actual = read(saved);
+      check(saved.width === width && saved.height === height && actual.every((v,i) => v === expected[i]),
+        name + ' PNG differs from preview ' + mode + ' ' + saved.width + 'x' + saved.height);
+      saved.close();
+    }
+  } finally { w.fetch = fetch; }
   check(a.clock?.elapsed === elapsed && el('x-preview').contains(view), 'preview after save');
   for (const size of sizes) {
     await resize(...size);
@@ -351,6 +430,66 @@ function signature(pixels, width, height) {
   return values.map(sum => Math.round(sum * 12 / (width * height)));
 }
 
+async function resumeTest(w, key, name) {
+  const el = id => w.document.getElementById(id);
+  const pose = a => [a.player.x,a.player.z,a.player.yaw,a.player.pitch,a.controls.eye,a.tod.hour];
+  async function reload(action) {
+    const old = w[key];
+    action();
+    for (let i=0; i<900 && (!w[key] || w[key] === old); i++) await wait(50);
+    check(w[key] && w[key] !== old && w.location.hash === '#debug', 'reload ' + name);
+    w[key].renderer?.setAnimationLoop(null);
+    return w[key];
+  }
+  let a = w[key];
+  const far = name === 'myoden-far';
+  a.setView(name.endsWith('nagisa') ? 'cafe' : 'sunset');
+  a.tod.auto = false;
+  a.setHour(16.85);
+  a.player.yaw += .21;
+  const before = pose(a);
+  function choose(field,value) {
+    w.document.querySelector('input[name="'+field+'"][value="'+value+'"]').click();
+  }
+  choose('season','summer');
+  if (far) {
+    choose('tide','high');
+    const confirm = w.confirm, save = w.Storage.prototype.setItem;
+    let warned = false;
+    w.Storage.prototype.setItem = () => { throw Error('no storage'); };
+    w.confirm = () => { warned = true; return false; };
+    el('apply-settings').click();
+    w.confirm = confirm;
+    w.Storage.prototype.setItem = save;
+    check(warned && w[key] === a, 'storage warning');
+  }
+  if (a.renderer) choose('quality','low');
+  a = await reload(() => el('apply-settings').click());
+  check(!el('start') && pose(a).every((v,i) => Math.abs(v-before[i]) < 1e-5),
+    name + ' restore ' + before + ' vs ' + pose(a));
+  check(!w.sessionStorage.getItem('picnic-site:resume:1') && (!far || a.TIDE === 'high'), name + ' consume');
+  if (far) {
+    choose('tide','low');
+    a = await reload(() => el('apply-settings').click());
+    const { low,high } = a.data.water.tides;
+    const g = a.data.files.near;
+    let point;
+    for (let x = g.x0+4; x < g.x0+g.w-4 && !point; x+=2)
+      for (let z = g.z0+4; z < g.z0+g.h-4; z+=2) {
+        const y = a.terrain.heightAt(x,z);
+        if (y > low+.2 && y < high && !a.collider.solidAt(x,z,.3)) { point = {x,z}; break; }
+      }
+    check(point,'mudflat missing');
+    Object.assign(a.player,point);
+    choose('tide','high');
+    a = await reload(() => el('apply-settings').click());
+    check(a.terrain.heightAt(a.player.x,a.player.z) >= high+.15 && el('toast').textContent.includes('安全'), 'flood');
+    await reload(() => w.location.reload());
+    check(el('start'), 'ordinary reload restored previous visit');
+  }
+  await send(name + ' resume passed');
+}
+
 async function run(name, quality = 'medium', season = 'autumn', fail = false, tide = 'low', failDetail = false) {
   const real = name.startsWith('real/');
   const key = real ? '__real' : pages[name] || (name === 'picnic' ? '__picnic' : '__town');
@@ -376,6 +515,7 @@ async function run(name, quality = 'medium', season = 'autumn', fail = false, ti
     if (params.has('interaction')) {
       await interactions(frame, w, a, name);
       check(!s.errors.length && !gl.getError(), label + JSON.stringify(s));
+      if (!baseline && ['myoden-far','real/myoden','nagisa'].includes(name)) await resumeTest(w,key,name);
       await send(label + ' interactions passed');
       return;
     }
@@ -507,6 +647,12 @@ async function run(name, quality = 'medium', season = 'autumn', fail = false, ti
         const sun = a.sky.state.sunDir.clone().multiplyScalar(1000).add(a.camera.position).project(a.camera);
         const center = Math.floor((sun.y+1)*height/2) * width + Math.floor((sun.x+1)*width/2);
         check(pixels[center*4+2] > 235, 'sun disk obscured ' + pixels[center*4+2]);
+        a.setView('photo');
+        a.setHour(20);
+        a.step(0);
+        gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        const night = signature(pixels,width,height);
+        check(night[1] > 10 && night[1] < 95 && night[9] > 15, 'night road or sky ' + night);
       }
     } else renderer.render(a.scene, a.camera);
     check(!gl.getError() && !gl.isContextLost() && !s.errors.length, label + ' GL ' + JSON.stringify(s));
@@ -598,6 +744,7 @@ async function galleries() {
       f.width = width;
       await wait(40);
       check(d.documentElement.scrollWidth <= width && d.body.scrollWidth <= width, path + ' overflow ' + width);
+      if (width === 320) check(links[0].getBoundingClientRect().bottom <= 568, path + ' first choice below fold');
       for (const a of links) {
         a.focus();
         check(a === d.activeElement && a.offsetHeight >= 44, path + ' inaccessible ' + a.href);

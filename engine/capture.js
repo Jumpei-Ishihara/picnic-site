@@ -26,16 +26,29 @@ export function createCapture({ canvas, pixel, renderOnce, beforeVideo = () => {
     } catch (error) { dispose(); throw error; }
   }
 
-  async function png(filename) {
+  // PNGの出力先は動画と共用。保存失敗時も動画の既定サイズに戻す。
+  function resizeOutput(width, height) {
+    if (out.width === width && out.height === height) return;
+    out.width = width;
+    out.height = height;
+    ctx.imageSmoothingEnabled = false;
+  }
+  async function png(filename, frame) {
     if (state !== 'idle') throw Error('書き出し処理中です');
     const previous = pixel.fixedSize ?? null;
     state = 'preparing';
     try {
       let blob;
       try {
-        pixel.setFixedSize(source); renderOnce(); copyFrame();
+        if (frame) resizeOutput(frame.width,frame.height);
+        pixel.setFixedSize(frame?.render ?? source);
+        renderOnce(); copyFrame();
         blob = await new Promise((resolve, reject) => out.toBlob(b => b ? resolve(b) : reject(Error('PNGを作れませんでした')), 'image/png'));
-      } finally { pixel.setFixedSize(previous); renderOnce(); }
+      } finally {
+        resizeOutput(source.width * scale,source.height * scale);
+        pixel.setFixedSize(previous);
+        renderOnce();
+      }
       state = 'saving';
       return await save(blob, `${filename}.png`);
     } finally { state = 'idle'; }
@@ -153,8 +166,9 @@ export function createCapture({ canvas, pixel, renderOnce, beforeVideo = () => {
 
   return {
     png, startVideo, bridgeAvailable, save,
-    preview(active) {
-      pixel.setPreviewSize(active ? source : null);
+    screenSize: () => pixel.screenSize(),
+    preview(active, frame) {
+      pixel.setPreviewSize(active ? frame?.render ?? source : null);
       if (state === 'idle') renderOnce();
     },
     get state() { return state; },

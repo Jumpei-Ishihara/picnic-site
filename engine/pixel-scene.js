@@ -39,7 +39,7 @@ export function createPixelScene({ canvas, pixel, camera, scene, sun, sky, backd
     const { elapsed, traffic, loopT } = time === null ? clock.advance(dt) : clock.sample(time);
     // 撮影時は保存した世界の時計・雲・交通を進めず、指定されたポーズだけを描く。
     if (time !== null) dt = 0;
-    if (!started()) player.yaw += dt * 0.03;
+    if (!started() && !controls.reduced) player.yaw += dt * 0.03;
     toast.update(dt);
     navigation.update(dt);
     camera.updateMatrixWorld();

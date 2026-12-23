@@ -10,7 +10,7 @@ const lin = hex => new THREE.Color(hex); // ColorManagement で sRGB → 線形
 
 // 太陽の高さ（度）ごとの空の色（sRGB）。間は補間する
 const KEYS = [
-  { el: -12, zenith: '#03060f', horizon: '#0a0f1c', warm: '#0a0f1c' },
+  { el: -12, zenith: '#101d36', horizon: '#344767', warm: '#3f4965' },
   { el: -6,  zenith: '#0e1730', horizon: '#3a3a52', warm: '#7a4a48' },
   { el: -2,  zenith: '#22355e', horizon: '#9a7a78', warm: '#e0805a' },
   { el: 2,   zenith: '#3a5a92', horizon: '#d8b8a0', warm: '#ffa060' },
@@ -136,10 +136,10 @@ export function createRealSky({ renderer, scene, sunPath, shadowSize = 2048, sha
     sun.color.copy(whiteSun).lerp(warmSun, golden);
     sun.intensity = 8.2 * day * (0.45 + 0.55 * smooth(0, 20, el));
     sun.visible = day > 0.01;
-    // 低い太陽を正面から見たときも、岸辺の陰に階調を残す。昼と夜は変えない。
+    // 低い太陽を正面から見たときも、岸辺の陰に階調を残す。日没後は空からの散乱光で路面を照らす。
     const fill = golden * smooth(-4, 2, el);
-    renderer.toneMappingExposure = exposure * (1 + 0.18 * fill);
-    hemi.intensity = 0.04 + 0.1 * day + 0.4 * fill;
+    renderer.toneMappingExposure = exposure * (1 + 0.18 * fill + 0.42 * state.night);
+    hemi.intensity = 0.04 + 0.1 * day + 0.4 * fill + 1.12 * (1 - smooth(-5, 0, el));
     // 霞の色は地平の色（太陽の反対側と太陽側の間）に合わせて、遠くが空に溶けるように
     scene.fog.color.copy(k.horizon).lerp(k.warm, 0.25 * golden).multiplyScalar(uniforms.uScale.value);
     // 夕方は空の光が地平の暖色に偏り、逆光の物は暗い影になる。環境光を弱める

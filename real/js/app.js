@@ -1,3 +1,5 @@
+import { bindVisit } from '../../engine/visit.js';
+import { bindPanels } from '../../engine/panels.js';
 import { loadSite, validateSite } from '../../engine/site.js';
 import { createSitePlayer } from '../../engine/site-player.js';
 import { createFrameClock, lanternDusk } from '../../engine/frame-clock.js';
@@ -12,14 +14,14 @@ import { createPicnicSet } from '../../engine/picnic-set.js';
 import { createBaseCamp, bindBaseCampUI } from '../../engine/basecamp.js';
 import { bindSceneStart, enterScene } from '../../engine/start-card.js';
 import { createAudio } from '../../engine/audio.js';
-import { sceneKey, bindButton as btn, createToast, bindTimeControls, createAutoHide, placeAboveDock } from '../../engine/ui.js';
+import { sceneKey, bindButton as btn, createToast, bindTimeControls, createAutoHide } from '../../engine/ui.js';
 import { createRealTerrain } from './terrain.js';
 import { createRealSky } from './sky.js';
 import { createRealWater } from './water.js';
 import { createRealGrass } from './grass.js';
 import { createRealTrees } from './trees.js';
 import { createRealStructures, pbr } from './structures.js';
-import { getQuality, bindQualityUI, createDebugHud } from './quality.js';
+import { getQuality, QUALITY, QUALITY_STORAGE, createDebugHud } from './quality.js';
 import { createResolutionScaler, createShadowScheduler } from './perf.js';
 import { mergeStatic, findMoving } from './merge.js';
 import { mulberry32 } from '../../engine/pixel-kit.js';
@@ -119,7 +121,12 @@ export async function startRealScene(site) {
   // engine/ui.js の時刻の操作は tod（hour・auto・update）を使う。それに合わせた小さな時計
   const tod = {
     hour: 12, auto: false, hoursPerSecond: 1 / 15,
-    update(dt) { if (this.auto) { this.hour += dt * this.hoursPerSecond; if (this.hour > 20) this.hour = 4.5; } }
+    update(dt) {
+      if (!this.auto) return;
+      this.hour += dt * this.hoursPerSecond;
+      if (this.fullDay) this.hour %= 24;
+      else if (this.hour > 20) this.hour = 4.5;
+    }
   };
 
   // ============================================================================
@@ -250,41 +257,21 @@ export async function startRealScene(site) {
   });
   const { setView } = navigation;
   for (const k of VIEWS) btn('v-' + k, () => setView(k, true));
-  for (const ss of Object.values(REAL_SEASONS)) {
-    const b = document.createElement('button');
-    b.textContent = `${ss.icon} ${ss.label}`;
-    b.title = `${ss.label}（${ss.when}）にする。草木の色・太陽の通り道が変わります（読み直します）`;
-    b.classList.toggle('on', ss.key === SEASON.key);
-    b.addEventListener('click', () => {
-      if (ss.key === SEASON.key) return;
-      try { localStorage.setItem(SEASON_KEY, ss.key); } catch { /* URL で渡す */ }
-      const u = new URL(location.href); u.searchParams.set('season', ss.key); location.replace(u.toString());
-    });
-    document.getElementById('season-row').append(b);
-  }
+  const visit = bindVisit({ season:SEASON.key, seasons:REAL_SEASONS, seasonStorage:SEASON_KEY,
+    quality:{ value:Q.key, storage:QUALITY_STORAGE, options:QUALITY }, controls, tod, collider, base, setHour, markView, toast });
   bindBaseCampUI({ base, toast, bind: btn, player: () => ({ x: player.x, z: player.z, yaw: player.yaw }), isEnabled: () => started });
   btn('o-snd', el => { audio.init(); audio.setEnabled(!audio.enabled); el.classList.toggle('on', audio.enabled); el.textContent = audio.enabled ? '🔊 音' : '🔇 音'; });
   addEventListener('keydown', e => { if (sceneKey(e)) audio.init(); });
-  bindQualityUI(document.getElementById('quality-row'), Q);
   for (const el of document.querySelectorAll('#start p, #credit')) el.innerHTML = el.innerHTML.replace('2026年10月18日', `${dateText(SEASON)}（${SEASON.label}）`);
 
   const menuEl = document.getElementById('menu');
   const autoHide = createAutoHide({ isPinned: () => !started || !menuEl.classList.contains('hidden') });
-  btn('o-more', el => {
-    const open = menuEl.classList.toggle('hidden') === false;
-    el.classList.toggle('on', open);
-    if (open) { placeAboveDock(menuEl); autoHide.show(); }
-  });
-  addEventListener('resize', () => { if (!menuEl.classList.contains('hidden')) placeAboveDock(menuEl); });
-  btn('o-help', () => document.getElementById('help').classList.toggle('hidden'));
-  btn('o-pixel', () => { location.href = site.pixelPage + location.search; });
+  bindPanels({ menu:menuEl, controls, canvas, autoHide, toast, tod, navigation, visit });
   addEventListener('keydown', e => {
     if (!sceneKey(e) || e.repeat) return;
     if (!started) return;
     const m = /^Digit([1-9])$/.exec(e.code);
     if (m && site.viewKeys[m[1] - 1] && data.viewpoints[site.viewKeys[m[1] - 1]]) setView(site.viewKeys[m[1] - 1], true);
-    if (e.code === 'Escape') { menuEl.classList.add('hidden'); document.getElementById('o-more').classList.remove('on'); }
-
   });
 
   function begin(view) {
@@ -331,7 +318,7 @@ export async function startRealScene(site) {
   let last = performance.now();
   const skyColor = new THREE.Color(), skyTop = new THREE.Color(), skyHor = new THREE.Color();
   function step(dt) {
-    if (!started) player.yaw += dt * 0.03;
+    if (!started && !controls.reduced) player.yaw += dt * 0.03;
     tod.update(dt);
     timeUI.update();
     toast.update(dt);
@@ -374,9 +361,9 @@ export async function startRealScene(site) {
   await nextFrame();
   await renderer.compileAsync(scene, camera);
   mark('シェーダーの組み立て');
+  site.entry.card.ready(begin, visit.resume);
   step(0);
   mark('最初の 1 コマ');
-  site.entry.card.ready(begin);
   document.getElementById('loading').remove();
   if (DEBUG) { console.table(marks); window.__realMarks = marks; }
   renderer.setAnimationLoop(now => { step(Math.min(0.05, (now - last) / 1000)); last = now; });

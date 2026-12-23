@@ -16,7 +16,8 @@ export function createSitePlayer({ views, season, sunPath, base, controls, playe
     onView?.(v);
     controls.setEye(v.eye, true);
     controls.settle();
-    if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) controls.easeTurn(from);
+    controls.faceForward?.();
+    if (animate && !(controls.reduced ?? matchMedia('(prefers-reduced-motion: reduce)').matches)) controls.easeTurn(from);
     markView(name);
   }
   function startWalk(site) {
@@ -24,6 +25,7 @@ export function createSitePlayer({ views, season, sunPath, base, controls, playe
     controls.setEye(standingEye);
     if (!base.isHome) return;
     if (site === 'myoden') player.yaw = sunPath.yawOfBearing(innerWidth < innerHeight ? 50 : 56);
+    controls.faceForward?.();
     player.pitch = (site === 'nagisa' ? -3 : -1) * Math.PI / 180;
     markView(null);
   }
@@ -38,5 +40,8 @@ export function createSitePlayer({ views, season, sunPath, base, controls, playe
       travel = 0;
     }
   }
-  return { setView, startWalk, update, resetTravel() { travel = 0; } };
+  function hourFor(name) {
+    return sheetViews.includes(name) ? null : resolveView(name, views[name], season, sunPath, null).hour;
+  }
+  return { setView, startWalk, update, hourFor, resetTravel() { travel = 0; } };
 }

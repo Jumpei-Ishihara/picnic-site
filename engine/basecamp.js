@@ -142,17 +142,36 @@ export function instanceHider(mesh) {
 export function bindBaseCampUI({ base, toast, player, isEnabled = () => true, onPlaced = null, bind, hereId = 'b-here', homeId = 'b-home' }) {
   const homeBtn = document.getElementById(homeId);
   const sync = () => homeBtn?.classList.toggle('on', !base.isHome);
+  let previous;
+  const undo = document.createElement('button');
+  undo.textContent = '敷き直しを取り消す';
+  undo.id = 'b-undo';
+  undo.hidden = true;
+  homeBtn.after(undo);
+  undo.onclick = () => {
+    if (!previous || !isEnabled()) return;
+    base.moveTo(previous.x, previous.z, previous.yaw, {force:true});
+    undo.hidden = true;
+    sync();
+    homeBtn.focus();
+    toast.show('敷き直しを取り消しました');
+  };
   function here() {
     if (!isEnabled()) return;
     const p = player();
+    const before = { ...base.pose };
     const r = base.placeInFront(p.x, p.z, p.yaw);
     if (!r.ok) { toast.show('🧺 ' + r.reason); return; }
+    previous = before;
+    undo.hidden = false;
     sync();
     toast.show('🧺 シートをここに敷きました');
     onPlaced?.('here');
   }
   function home() {
     if (!isEnabled()) return;
+    previous = { ...base.pose };
+    undo.hidden = false;
     base.reset();
     sync();
     toast.show('🧺 シートをもとの場所に戻しました');

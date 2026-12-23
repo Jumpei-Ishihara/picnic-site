@@ -10,13 +10,13 @@ export const SEASONS = {
   autumn: { key: 'autumn', icon: '🍁', label: '秋', date: '2026-10-18', when: '10 月中旬' },
   winter: { key: 'winter', icon: '❄️', label: '冬', date: '2026-01-15', when: '1 月中旬' }
 };
-const STORAGE_KEY = 'picnic-site:season';
+export const SEASON_STORAGE = 'picnic-site:season';
 
 /** URL の ?season=、なければ覚えた季節、なければ場面の既定 */
 export function getSeason(defaultKey = 'autumn') {
   let key = null;
   try { key = new URLSearchParams(location.search).get('season'); } catch { key = null; }
-  if (!Object.hasOwn(SEASONS, key)) { try { key = localStorage.getItem(STORAGE_KEY); } catch { key = null; } }
+  if (!Object.hasOwn(SEASONS, key)) { try { key = localStorage.getItem(SEASON_STORAGE); } catch { key = null; } }
   return Object.hasOwn(SEASONS, key) ? SEASONS[key] : (Object.hasOwn(SEASONS, defaultKey) ? SEASONS[defaultKey] : SEASONS.autumn);
 }
 
@@ -37,7 +37,7 @@ export function bindSeasonUI(row, current) {
     b.classList.toggle('on', s.key === current.key);
     b.addEventListener('click', () => {
       if (s.key === current.key) return;
-      try { localStorage.setItem(STORAGE_KEY, s.key); } catch { /* 覚えられなくても URL で渡す */ }
+      try { localStorage.setItem(SEASON_STORAGE, s.key); } catch { /* 覚えられなくても URL で渡す */ }
       const u = new URL(location.href);
       u.searchParams.set('season', s.key);
       location.replace(u.toString());

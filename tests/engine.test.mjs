@@ -405,3 +405,15 @@ test('frame upload failure restores prior fixed size and world state exactly onc
     assert.equal(capture.state,'idle');
   } finally { globalThis.document = savedDocument; }
 });
+
+test('photo output fits both the long edge and total pixel limits', async () => {
+  const { photoFrame } = await import('../engine/export-ui.js');
+  for (const [width,height] of [[390,844],[320,568],[1440,900],[900,900],[844,390]]) {
+    const render = {width:160,height:281};
+    const f = photoFrame('screen',width,height,render);
+    assert.equal(f.render,render);
+    assert.ok(Math.max(f.width,f.height)<=1280 && f.width*f.height<=921600);
+    assert.ok(Math.abs(f.width/f.height-width/height)<.005);
+  }
+  assert.deepEqual(photoFrame('tall'),{width:720,height:1280,render:{width:180,height:320}});
+});

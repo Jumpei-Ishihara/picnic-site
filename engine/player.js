@@ -43,6 +43,7 @@ export function createPlayerController(o) {
   const joy = { id: null, x0: 0, y0: 0, dx: 0, dy: 0, moved: false, t0: 0 };
   let lookPointer = null, lastLX = 0, lastLY = 0, tapStart = null;
   let autoWalk = null; // { x, z, stuckT, ...resolveTap が返した情報 }
+  let reduced = false, forward = start.yaw ?? 0;
   let turnTime = 0, turnOffset = 0;
   let elapsed = 0, movedDistance = 0;
   let eyeNow = eye, eyeTarget = eye; // 目の高さ（座る・立つでなめらかに変わる）
@@ -157,7 +158,15 @@ export function createPlayerController(o) {
     if (MOVE_KEYS.includes(e.code) && mode === 'stroll') setMode('walk');
   });
   window.addEventListener('keyup', e => { keys[e.code] = false; });
-  window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+  function resetInput() {
+    for (const k in keys) keys[k] = false;
+    resetJoy();
+    lookPointer = tapStart = autoWalk = null;
+    marker.visible = false;
+  }
+  window.addEventListener('blur', resetInput);
+  window.addEventListener('orientationchange', resetInput);
+  window.document?.addEventListener('visibilitychange', () => { if (document.hidden) resetInput(); });
 
   function setMode(m) {
     if (m === 'stroll' && !route) return;
@@ -242,7 +251,7 @@ export function createPlayerController(o) {
             }
           }
           // 進行方向へ視線をゆっくり向ける（見回し中は任せる）
-          if (lookPointer === null) {
+          if (!reduced && lookPointer === null) {
             let dy = Math.atan2(-dx, -dz) - player.yaw;
             dy = Math.atan2(Math.sin(dy), Math.cos(dy));
             player.yaw += dy * Math.min(1, dt * 4);
@@ -286,16 +295,31 @@ export function createPlayerController(o) {
     } else {
       player.bobBlend = Math.max(0, player.bobBlend - dt * 5);
     }
+    if (reduced) player.bobBlend = 0;
     const bobY = Math.abs(Math.sin(player.bob)) * 0.055 * player.bobBlend;
     const bobX = Math.cos(player.bob) * 0.025 * player.bobBlend;
     const yaw = camera.rotation.y;
+    if (reduced) eyeNow = eyeTarget;
     eyeNow += (eyeTarget - eyeNow) * Math.min(1, dt * 8);
     camera.position.set(player.x + Math.cos(yaw) * bobX, heightAt(player.x, player.z) + eyeNow + bobY - 0.03 * player.bobBlend, player.z - Math.sin(yaw) * bobX);
     return yaw;
   }
 
   return {
-    player, keys, update, setMode, togglePause, walkTo, marker,
+    get reduced() { return reduced; },
+    set reduced(value) { reduced = value; },
+    faceForward() { forward = player.yaw; },
+    turn(yaw, pitch) {
+      if (!isInputEnabled()) return;
+      resetInput();
+      turnTime = 0;
+      if (!yaw && !pitch) { player.yaw = forward; player.pitch = 0; }
+      else {
+        player.yaw += yaw * Math.PI/180;
+        player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch + pitch * Math.PI/180));
+      }
+    },
+    player, keys, resetInput, update, setMode, togglePause, walkTo, marker,
     // 目の高さを変える（座る・立つ）。instant なら補間せずに即座に
     setEye(h, instant = false) { eyeTarget = h; if (instant) eyeNow = h; },
     // 目の高さの補間と歩行の揺れを止めて、カメラを静止させる（ループ動画の録画前に）

@@ -34,7 +34,7 @@ export function bindSceneStart(audio, id) {
     myoden: '芝の上から、川に映る水管橋と行き交う電車を眺めます。',
     'myoden-far': '田尻の堤防から、干潟と小舟、対岸の妙典を眺めます。',
     edogawa: '鉄橋を渡る電車と、スカイツリーのそばに沈む夕日。',
-    nagisa: '木陰の丘でひと休み。設定の「寄り道」からポニーランドへ。'
+    nagisa: '木陰の丘でひと休み。「景色」からポニーランドへ。'
   }[id];
   title.after(lead);
   const hint = document.createElement('small');
@@ -48,11 +48,16 @@ export function bindSceneStart(audio, id) {
   status.setAttribute('role', 'status');
   panel.append(status, hint, details);
   if (link) panel.append(link);
+  const list = document.createElement('a');
+  list.textContent = '場所一覧へ';
+  list.className = 'places-link';
+  list.href = document.getElementById('a-export') ? 'index.html' : '../index.html';
+  panel.append(list);
   card.classList.remove('hidden');
   /** @param {KeyboardEvent} event */
   function containFocus(event) {
     if (event.key !== 'Tab') return;
-    const last = link ?? summary;
+    const last = list;
     const first = buttons[0];
     if (event.shiftKey && event.target === first || !event.shiftKey && event.target === last) {
       event.preventDefault();
@@ -89,8 +94,17 @@ export function bindSceneStart(audio, id) {
     for (const button of buttons) button.removeEventListener('click', choose);
   }
   for (const button of buttons) button.addEventListener('click', choose);
-  /** @param {Begin} fn */
-  function ready(fn) { begin = fn; launch(); }
+  /** @param {Begin} fn @param {() => void} [resume] */
+  function ready(fn, resume) {
+    if (!pending && resume) {
+      cancel();
+      fn(null);
+      resume();
+    } else {
+      begin = fn;
+      launch();
+    }
+  }
   return { ready, cancel };
 }
 
@@ -106,7 +120,7 @@ export function enterScene(view, { site, setView, navigation, controls, isTouch,
   if (view) setView(view);
   else navigation.startWalk(site);
   controls.setMode('walk');
-  if (!isTouch) document.getElementById('help')?.classList.remove('hidden');
+
   // 開始ボタンを削除した後のTabを、文書末尾から操作バーの先頭に戻す。
   const canvas = document.getElementById('view');
   if (canvas) {
