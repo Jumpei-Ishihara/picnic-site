@@ -39,9 +39,25 @@ export function validateSite(id, data) {
   return data;
 }
 
+// force-cache は以前のHTTPエラーも返すことがある。失敗したファイルだけ一度取り直す。
+/** @param {string} source @param {Promise<Response>} [request] */
+export async function fetchVersioned(source, request = fetch(source, { cache:'force-cache' })) {
+  const response = await request;
+  return response.ok ? response : fetch(source, { cache:'reload' });
+}
+
+// Vite版の先読みを1回だけ使う。未ビルド時と再試行時には直接取得する。
+/** @param {string} url */
+export function fetchSceneResource(url) {
+  const requests = /** @type {{picnicSceneRequests?:Map<string, {source:string, request:Promise<Response>}>}} */ (globalThis).picnicSceneRequests;
+  const entry = requests?.get(url);
+  requests?.delete(url);
+  return entry ? fetchVersioned(entry.source, entry.request) : fetch(url);
+}
+
 /** @param {SiteId} id @param {string} [base] */
 export async function loadSite(id, base = 'scenes/' + id + '/') {
-  const response = await fetch(base + 'scene.json', { cache:'no-cache' });
+  const response = await fetchSceneResource(base + 'scene.json');
   if (!response.ok) throw Error(id + ' の読み込みに失敗しました（HTTP ' + response.status + '）');
   return validateSite(id, await response.json());
 }

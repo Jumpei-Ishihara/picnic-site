@@ -162,8 +162,26 @@ test('all picnic pages use shared picnic shell and wire fixed-timestep renderAt 
   }
 });
 
-import { validateSite, loadSite, resolveView } from '../engine/site.js';
+import { validateSite, loadSite, resolveView, fetchSceneResource } from '../engine/site.js';
 import { createFrameClock } from '../engine/frame-clock.js';
+
+test('scene requests are consumed once and a failed preload does not prevent retry', async t => {
+  const url = 'scenes/myoden/near_height.webp';
+  const preloaded = { source:url + '?v=1', request:Promise.resolve(new Response('first')) };
+  globalThis.picnicSceneRequests = new Map([[url, preloaded]]);
+  t.after(() => { delete globalThis.picnicSceneRequests; });
+  const fallback = t.mock.method(globalThis, 'fetch', async () => new Response('retry'));
+  assert.equal(await (await fetchSceneResource(url)).text(), 'first');
+  assert.equal(globalThis.picnicSceneRequests.size, 0);
+  globalThis.picnicSceneRequests.set(url, { source:url, request:Promise.reject(Error('offline')) });
+  await assert.rejects(fetchSceneResource(url), /offline/);
+  assert.equal(fallback.mock.callCount(), 0);
+  assert.equal(await (await fetchSceneResource(url)).text(), 'retry');
+  assert.equal(fallback.mock.callCount(), 1);
+  globalThis.picnicSceneRequests.set(url, { ...preloaded, request:Promise.resolve(new Response('', { status:503 })) });
+  assert.equal(await (await fetchSceneResource(url)).text(), 'retry');
+  assert.deepEqual(fallback.mock.calls[1].arguments, [preloaded.source, { cache:'reload' }]);
+});
 
 test('site contract validates every release scene, including metric grids and tide order', async () => {
   for (const id of ['myoden', 'myoden-far', 'nagisa', 'edogawa']) {

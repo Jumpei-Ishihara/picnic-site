@@ -18,7 +18,7 @@
   </script>
   <script type="module">
     import * as THREE from 'three';
-    import { mountPicnicShell } from './engine/shell.js';
+    import { mountPicnicShell, bindSceneStart } from './engine/shell.js';
     import { mulberry32, createToon, RAMP, rampify } from './engine/pixel-kit.js';
     import { createPixelRenderer } from './engine/pixel-renderer.js';
     import { createSky } from './engine/sky.js';
@@ -72,6 +72,8 @@
         hint: 'PC: WASD で移動、ドラッグで見回し、クリックした場所へ歩く（水面なら波紋）、1〜6 で視点 ／ スマホ: 左半分をドラッグで移動、右半分をスワイプで見回し、タップした場所へ歩く（水面なら波紋） ／ 📷 で PNG・ループ動画に書き出せます ／ ⚙️ の「拠点」（B キー）で、シートを好きな場所へ移せます'
       }
     });
+    const audio = createAudio();
+    const startCard = bindSceneStart(audio);
     try {
 
     const BASE = 'scenes/myoden-far/';
@@ -394,7 +396,6 @@
       collider.addRect(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), 'building');
     }
     const toast = createToast(document.getElementById('toast'));
-    const audio = createAudio();
     const FOOT = { paved: 'stone', road: 'stone', revetment: 'stone', dirt: 'grass' };
     const plip = () => { audio.tone('sine', 900, 1500, 0.08, 0.06); audio.tone('sine', 700, 1100, 0.06, 0.03, 0.09); };
     const controls = createPlayerController({
@@ -564,9 +565,6 @@
       if (!IS_TOUCH) document.getElementById('help').classList.remove('hidden');
       autoHide.show();
     }
-    btn('s-lunch', () => begin('lunch'));
-    btn('s-sunset', () => begin('sunset'));
-    btn('s-walk', () => begin(null));
 
     // ============================================================================
     // 書き出し（PNG・ループ動画）
@@ -596,13 +594,14 @@
 
     // ============================================================================
     await start(terrain.ready);
+    startCard.ready(begin);
 
     // 動作確認用（URL末尾に #debug を付けたときだけ）
     if (location.hash === '#debug') {
       window.__myodenfar = { THREE, data, TIDE, stakes, shelter, guardrail, pipeBridge, factories, railYard, boats, forest, leafKit, distToWater, capture, exportPNG, recordLoop, begin, clock, setElapsed: clock.seek, get started() { return started; }, picnicSet, base, life, look, sky, audio, LOOP, terrain, water, backdrop, bridges, power, houses, sunPath, tod, controls, player, camera, pixel, sun, scene, collider, step, setView, setHour, zoneName };
     }
 
-    } catch (error) { showStartupError(error); }
+    } catch (error) { startCard.cancel(); showStartupError(error); }
   </script>
 </body>
 </html>

@@ -68,6 +68,9 @@ html, body {
 #start .btns { display: flex; gap: 8px; margin: 14px 0 8px; flex-wrap: wrap; }
 #start .btns button { background: var(--on); font-size: 14px; padding: 9px 14px; }
 #start .btns button.sub { background: rgba(255,255,255,0.1); }
+#start .btns button[aria-pressed="true"] { background: var(--on); outline: 2px solid white; }
+#start .btns button[aria-pressed="false"] { background: rgba(255,255,255,0.1); }
+#start [role="status"] { color: white; font-weight: bold; }
 #start small { color: var(--muted); font-size: 12px; }
 /* スマホ用スティック：待機中は左下にうっすら表示、触れた位置に移動して追従する */
 #joy { position: fixed; left: 24px; top: calc(100dvh - 300px - env(safe-area-inset-bottom)); width: 120px; height: 120px; border-radius: 50%; border: 2px solid var(--line); background: rgba(13,11,26,0.3); pointer-events: none; opacity: 0.45; transition: opacity 0.15s; }

@@ -9,7 +9,7 @@
   - JavaScript の部品（modulepreload）：ページの import から、部品の import をたどって全部（CDN の Three.js も）
   - 場面データ（fetch）：scene.json と、scene.json の files にある画像
   - 木の素材（image）：real/assets/trees/ の WebP
-  - 地面の素材（fetch）：画質で大きさが変わるので、画質を決める小さなスクリプトで予告する（real/js/quality.js と同じ決め方）
+地面の素材は地形画像の取得後に読む。
 部品の import を足したり、素材の名前を変えたりしたら、もう一度実行する。
 """
 import json
@@ -19,8 +19,6 @@ import re
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 REAL = os.path.join(ROOT, 'real')
 IMPORT_RE = re.compile(r"""(?:^|\n)\s*(?:import|export)\s[^'"]*?from\s+['"]([^'"]+)['"]|(?:^|\n)\s*import\s+['"]([^'"]+)['"]""")
-LAYERS = ['grass', 'worn', 'gravel', 'asphalt', 'concrete']
-SIZES = {'high': (1024, 1024), 'medium': (1024, 512), 'low': (512, 512)}
 
 
 def importmap(html):
@@ -95,19 +93,6 @@ def build(html_path):
     for n in sorted(os.listdir(trees)):
         if n.endswith('.webp'):
             lines.append(f'<link rel="preload" as="image" crossorigin="anonymous" href="{rel(os.path.join(trees, n), page_dir)}" />')
-    # 地面の素材：画質で大きさが変わる
-    ground = rel(os.path.join(REAL, 'assets', 'ground'), page_dir) + '/'
-    files_by_q = {q: [f'{l}_color_{c}.webp' for l in LAYERS] + [f'{l}_normal_{n}.webp' for l in LAYERS] + [f'{l}_rough_512.webp' for l in LAYERS] + ['means.json']
-                  for q, (c, n) in SIZES.items()}
-    lines.append('<script>')
-    lines.append('  // 地面の素材の予告：画質の決め方は real/js/quality.js の getQuality と同じ')
-    lines.append(f'  (() => {{ const F = {json.dumps(files_by_q, separators=(",", ":"))};')
-    lines.append("    let q = null; try { q = new URLSearchParams(location.search).get('quality'); } catch { q = null; }")
-    lines.append("    if (!Object.hasOwn(F, q)) { try { q = localStorage.getItem('picnic-site:real-quality'); } catch { q = null; } }")
-    lines.append("    if (!Object.hasOwn(F, q)) q = matchMedia('(pointer: coarse)').matches ? 'low' : devicePixelRatio >= 2 ? 'high' : 'medium';")
-    lines.append(f"    for (const f of F[q]) {{ const l = document.createElement('link'); l.rel = 'preload'; l.as = 'fetch'; l.crossOrigin = ''; l.href = '{ground}' + f; document.head.append(l); }}")
-    lines.append('  })();')
-    lines.append('</script>')
     block = '\n  '.join(['<!-- preload:start（tools/real/preload.py が書く。手で直さない） -->'] + lines + ['<!-- preload:end -->'])
     html2 = re.sub(r'<!-- preload:start.*?<!-- preload:end -->', lambda _: block, html, flags=re.S)
     with open(html_path, 'w') as f:

@@ -6,6 +6,7 @@
 //   形（近景・中景の格子）は Web Worker で作る（real/js/terrain-worker.js）。高さ・地面の種類・色はすぐ返すので、
 //   そのあいだに木や遠景を組み立てられる。形と地面の素材がそろうと ready が解決する
 import * as THREE from 'three';
+import { fetchSceneResource } from '../../engine/site.js';
 import { runWorkerTask } from '../../engine/worker-task.js';
 import { createGroundMaterial, GROUND_LAYERS, CLASS_LAYER } from './ground.js';
 import { makeHeightAt, hash2, buildTerrainMeshes } from './terrain-core.js';
@@ -31,7 +32,6 @@ export const REAL_GROUND_EARLY_SUMMER = {
 export const REAL_MID = { town: '#8a857c', grass: '#62783f', pitch: '#9c8866', water: '#4e4a38' };
 
 // 高さの PNG を読む。R*256+G = (TP+10)*100、B = 地面の種類の番号（engine/terrain.js の loadHeightField と同じ形式）。
-// engine の方はキャッシュを使わずに読むので、ページの頭の予告（preload）が無駄になる。写実版はこちらを使う
 async function loadHeightField(url, { x0, z0, step, originTP }) {
   const { w, h, px } = await loadPixels(url);
   const n = w * h, y = new Float32Array(n), cls = new Uint8Array(n);
@@ -43,7 +43,9 @@ async function loadHeightField(url, { x0, z0, step, originTP }) {
 }
 
 async function loadPixels(url) {
-  const blob = await (await fetch(url)).blob();
+  const response = await fetchSceneResource(url);
+  if (!response.ok) throw Error(`地形画像を取得できません（${response.status}） ${url}`);
+  const blob = await response.blob();
   const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
   const cv = new OffscreenCanvas(bmp.width, bmp.height);
   const g = cv.getContext('2d', { willReadFrequently: true });
@@ -166,9 +168,9 @@ export async function createRealTerrain({ scene, data, baseUrl, blend = 6, photo
   const ready = Promise.all([
     buildMeshes(job).then(r => { timings.meshes = performance.now() - tw; return r; }),
     createGroundMaterial({ layerOfCell, grid: { x0: N.x0, z0: N.z0, w: N.w, h: N.h }, colorSize, normalSize }).then(m => { timings.groundMaterial = performance.now() - tw; return m; })
-  ]).then(([r, nearMat]) => {
+  ]).then(([r, ground]) => {
     nearMesh.geometry = toGeometry(r.nearGeo);
-    nearMesh.material = nearMat;
+    nearMesh.material = ground.material;
     const midTex = new THREE.DataTexture(r.tex.pixels, r.tex.w, r.tex.h, THREE.RGBAFormat);
     midTex.flipY = false;
     midTex.colorSpace = THREE.SRGBColorSpace;
@@ -179,6 +181,7 @@ export async function createRealTerrain({ scene, data, baseUrl, blend = 6, photo
     midTex.needsUpdate = true;
     midMesh.geometry = toGeometry(r.midGeo);
     midMesh.material = new THREE.MeshPhysicalMaterial({ map: midTex, roughness: 1, metalness: 0, specularIntensity: 0.25 });
+    return ground;
   });
   // Scene assembly awaits ready after other asynchronous resources. Keep early
   // failures handled, but preserve rejection for the later startup-error handler.

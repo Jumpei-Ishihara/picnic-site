@@ -3,6 +3,7 @@
 //   中景：4 m 間隔の高さを間引いて粗いメッシュに。地面の種類ごとの頂点色。近景の下は沈めて隠す
 //   heightAt(x, z)：近景の中は近景、外は中景。近景の縁 blend m で中景になめらかにつなぐ
 import * as THREE from 'three';
+import { fetchSceneResource } from './site.js';
 import { runWorkerTask } from './worker-task.js';
 import { makeCanvas, pixelTex } from './pixel-kit.js';
 import { hash2, valueNoise, bakeGroundPixels } from './terrain-bake.js';
@@ -197,7 +198,7 @@ async function loadRGB(url, w, h) {
 
 // 標高と分類も色変換なしで読む。並列デコード中の一時画像は転写後すぐに解放する。
 async function loadRGBA(url) {
-  const response = await fetch(url, { cache: 'no-cache' });
+  const response = await fetchSceneResource(url);
   if (!response.ok) throw Error(`地形画像を取得できません（${response.status}） ${url}`);
   const blob = await response.blob();
   const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });

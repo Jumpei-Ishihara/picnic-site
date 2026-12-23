@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
@@ -17,7 +18,39 @@ function copyDirFiltered(src, dest, exclude) {
   }
 }
 
-// Keep raw PNGs in scenes/* for tools/geo editing, but publish only WebP + JSON + attribution.
+function revision(filename) {
+  return createHash('sha256').update(fs.readFileSync(filename)).digest('hex').slice(0, 16);
+}
+
+const groundDir = path.join(rootDir, 'real/assets/ground');
+const groundRevisions = Object.fromEntries(fs.readdirSync(groundDir)
+  .filter(name => /\.(webp|json)$/.test(name))
+  .map(name => [name, revision(path.join(groundDir, name))]));
+
+function scenePreload(filename) {
+  const id = path.basename(filename, '.html');
+  const directory = path.join(rootDir, 'scenes', id);
+  const config = path.join(directory, 'scene.json');
+  if (!fs.existsSync(config)) return '';
+  const { near, mid } = JSON.parse(fs.readFileSync(config, 'utf8')).files;
+  const base = path.relative(path.dirname(filename), directory).split(path.sep).join('/') + '/';
+  const names = ['scene.json', near.height, mid.height, near.ground, near.groundColor, mid.color?.file].filter(Boolean);
+  const urls = [...new Set(names)].map(name => {
+    if (!/^[\w-]+\.(webp|json)$/.test(name) || !fs.existsSync(path.join(directory, name)))
+      throw Error('Invalid scene resource: ' + name);
+    return [base + name, revision(path.join(directory, name))];
+  });
+  // Start these alongside module downloads. The scene loader consumes each response once.
+  return `<script>
+    window.picnicSceneRequests = new Map(${JSON.stringify(urls)}.map(([url, version]) => {
+      const source = url + '?v=' + version;
+      const request = fetch(source, {cache:'force-cache'});
+      request.catch(() => {});
+      return [url, {source, request}];
+    }));
+  </script>`;
+}
+
 function picnicAssetsPlugin() {
   return {
     name: 'picnic-static-assets',
@@ -27,10 +60,8 @@ function picnicAssetsPlugin() {
         // When bundled by Vite (dev or build), let Vite resolve 'three' from package.json
         // instead of the CDN importmap kept for zero-build python http.server compatibility.
         // Raw module links would cause Vite to build a second copy of the same assets.
-        // Keep the quality-dependent inline ground texture preloader.
         return html.replace(/<script\s+type=["']importmap["'][^>]*>[\s\S]*?<\/script>\s*/gi, '')
-          .replace(/<!-- preload:start[\s\S]*?<!-- preload:end -->/g,
-            block => block.replace(/<link\s+[^>]*>\s*/g, ''));
+          .replace(/<!-- preload:start[\s\S]*?<!-- preload:end -->/g, '');
       }
     },
     writeBundle({ dir }) {
@@ -55,7 +86,14 @@ function picnicAssetsPlugin() {
 
 export default defineConfig({
   base: './',
-  plugins: [picnicAssetsPlugin()],
+  define: { __PICNIC_GROUND_REVISIONS__: JSON.stringify(groundRevisions) },
+  plugins: [picnicAssetsPlugin(), {
+    name: 'picnic-scene-preload',
+    apply: 'build',
+    transformIndexHtml(html, { filename }) {
+      return html.replace('</head>', scenePreload(filename) + '</head>');
+    }
+  }],
   build: {
     target: 'es2022',
     outDir: 'dist',

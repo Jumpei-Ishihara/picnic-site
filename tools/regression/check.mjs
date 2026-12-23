@@ -7,15 +7,47 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 function check(ok, reason) { if (!ok) throw Error(reason); }
 window.instrument = w => {
   const stats = w.stats = { jobs:0, responses:0, failures:0, errors:[] };
+  if (params.has('delay') && !params.has('interaction') && !baseline && !w.location.pathname.includes('/real/') &&
+      Object.hasOwn(pages, w.location.pathname.split('/').pop().replace('.html', ''))) {
+    const observer = new w.MutationObserver(() => {
+      const walk = w.document.getElementById('s-walk');
+      if (!walk) return;
+      observer.disconnect();
+      w.document.getElementById('s-sunset').click();
+      walk.click();
+      walk.click();
+      stats.queued = !!w.document.getElementById('loading') &&
+        walk.getAttribute('aria-pressed') === 'true' && !!w.document.querySelector('#start [role=status]')?.textContent;
+    });
+    observer.observe(w.document, { childList:true, subtree:true });
+  }
   const original = w.fetch.bind(w);
   w.fetch = (url, options) => {
     if (typeof url === 'string' && url.startsWith('http://127.0.0.1:18923/')) {
       if (!params.has('bridge') || (stats.native && url.endsWith('/health'))) return Promise.reject(Error('no bridge'));
       url = url.replace('http://127.0.0.1:18923', params.get('bridge'));
     }
-    if (params.has('delay') && /(?:^|\/)scenes\/[^/]+\/[^/]+\.webp$/.test(url)) {
+    const resource = new URL(url, w.location.href);
+    const failedDetail = w.location.search.includes('failDetail') && resource.pathname.endsWith('grass_normal_1024.webp');
+    if (params.has('delay') && failedDetail && options?.cache === 'reload') {
+      stats.detailRetries = (stats.detailRetries ?? 0) + 1;
+      return Promise.resolve(new w.Response('', { status:503 }));
+    }
+    if (params.has('delay') && /\/(scenes|assets\/ground)\//.test(resource.pathname) &&
+        /\.(webp|json)$/.test(resource.pathname) && !params.has('source') && !baseline) {
+      if (options?.cache !== 'force-cache' || !/^[0-9a-f]{16}$/.test(resource.searchParams.get('v')))
+        stats.errors.push('Missing cache revision: ' + url);
+    }
+    if (params.has('delay') && /_1024\.webp/.test(url) && String(url).includes('/assets/ground/')) {
+      if (w.document.getElementById('loading')) stats.premature = true;
+      stats.detail = (stats.detail ?? 0) + 1;
+      if (failedDetail)
+        return Promise.resolve(new w.Response('', { status:503 }));
+    }
+    if (params.has('delay') && /scene\.json$/.test(resource.pathname)) stats.sceneRequests = (stats.sceneRequests ?? 0) + 1;
+    if (params.has('delay') && /(?:^|\/)scenes\/[^/]+\/[^/]+\.webp$/.test(resource.pathname)) {
       const requests = stats.terrain ??= [];
-      const request = { start:performance.now() };
+      const request = { url, start:performance.now() };
       requests.push(request);
       return wait(100).then(() => original(url, options)).then(response => {
         request.end = performance.now();
@@ -267,16 +299,16 @@ async function interactions(frame, w, a, name) {
   }
 }
 
-async function run(name, quality = 'medium', season = 'autumn', fail = false, tide = 'low') {
+async function run(name, quality = 'medium', season = 'autumn', fail = false, tide = 'low', failDetail = false) {
   const real = name.startsWith('real/');
   const key = real ? '__real' : pages[name] || (name === 'picnic' ? '__picnic' : '__town');
   const frame = document.createElement('iframe');
   frame.width = params.has('interaction') ? 390 : 1280;
   frame.height = params.has('interaction') ? 844 : 720;
-  frame.src = '/picnic-site/' + name + '.html?debug&tide=' + tide + '&quality=' + quality + '&season=' + season + (fail ? '&failWorker' : '') + '#debug';
+  frame.src = '/picnic-site/' + name + '.html?debug&tide=' + tide + '&quality=' + quality + '&season=' + season + (fail ? '&failWorker' : '') + (failDetail ? '&failDetail' : '') + '#debug';
   document.body.append(frame);
   const w = frame.contentWindow;
-  const label = [name, real ? quality : season, fail ? 'fallback' : tide === 'high' ? tide : ''].join(' ');
+  const label = [name, real ? quality : season, failDetail ? 'detail fallback' : fail ? 'fallback' : tide === 'high' ? tide : ''].join(' ');
   try {
     for (let i = 0; i < 900 && !w[key] && !w.stats?.errors.length; i++) await wait(50);
     const a = w[key], s = w.stats;
@@ -295,13 +327,27 @@ async function run(name, quality = 'medium', season = 'autumn', fail = false, ti
       await send(label + ' interactions passed');
       return;
     }
+    if (real && params.has('delay') && !baseline) {
+      const textures = renderer.info.memory.textures;
+      await a.groundReady;
+      const expected = {low:'512,512', medium:'1024,512', high:'1024,1024'};
+      check(a.ground.sizes.join() === (failDetail ? '512,512' : expected[quality]) && !s.premature &&
+        (s.detailRetries ?? 0) === (failDetail && !params.has('source') ? 1 : 0) &&
+        renderer.info.memory.textures <= textures &&
+        (s.detail ?? 0) === {low:0, medium:5, high:10}[quality], label + ' texture refinement ' + JSON.stringify(s));
+      result.ground = a.ground.sizes;
+    }
+    if ((pages[name] || real) && params.has('delay')) {
+      if (!baseline && !real) check(s.queued && a.started && a.controls.eye === 1.55 &&
+        !w.document.getElementById('start') && a.tod.hour === a.data.viewpoints.lunch.hour, name + ' early walk');
+      const loads = s.terrain;
+      check(loads?.length === (name.endsWith('nagisa') ? 4 : 5) && new Set(loads.map(r => r.url)).size === loads.length &&
+        Math.max(...loads.map(r => r.start)) < Math.min(...loads.map(r => r.end)), name + ' terrain requests ' + JSON.stringify(loads));
+      if (!baseline && !params.has('source') && !params.has('lab'))
+        check(s.sceneRequests === 1 && w.picnicSceneRequests?.size === 0, name + ' duplicate or unused preload');
+      result.terrain = Math.round(Math.max(...loads.map(r => r.end)) - loads[0].start);
+    }
     if (pages[name]) {
-      if (params.has('delay')) {
-        const loads = s.terrain;
-        check(loads?.length === (name === 'nagisa' ? 4 : 5) &&
-          Math.max(...loads.map(r => r.start)) < Math.min(...loads.map(r => r.end)), name + ' terrain requests ' + JSON.stringify(loads));
-        result.terrain = Math.round(Math.max(...loads.map(r => r.end)) - loads[0].start);
-      }
       if (name === 'myoden-far') check(a.TIDE === tide,'tide');
       a.pixel.setFixedSize({width:320, height:180});
       a.life.traffic.enabled = a.tod.auto = false;
@@ -458,6 +504,7 @@ try {
   for (const name of names) {
     await run(name);
     if (params.has('interaction')) continue;
+    if (!baseline && name === 'real/myoden' && params.has('delay')) await run(name,'high','autumn',false,'low',true);
     if (full && name.startsWith('real/')) { await run(name,'low'); await run(name,'high'); }
     if (full && name === 'nagisa') await run(name, 'medium', 'winter');
     if (!baseline && name === 'myoden') await run(name,'medium','autumn',true);

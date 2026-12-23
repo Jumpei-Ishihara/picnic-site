@@ -4,6 +4,7 @@
 //   色の平均は頂点色（地面の種類の色＋空中写真の色）にそろえ、素材は細部の模様だけを足す
 //   繰り返しが目立たないよう、大きさと向きの違う 2 枚の色を重ねる
 import * as THREE from 'three';
+import { fetchVersioned } from '../../engine/site.js';
 
 // 素材の層（順番がテクスチャ配列の番号）。scale は 1 枚が覆う大きさ（m）、normal は凹凸の強さ、
 // contrast は模様の明暗の強さ（1 で素材のまま）、rough は粗さの下限（素材の粗さをこの値〜1 に読み替える。
@@ -23,15 +24,42 @@ export const CLASS_LAYER = {
 
 export const GROUND_BASE = new URL('./assets/ground/', typeof document !== 'undefined' ? document.baseURI : new URL(/* @vite-ignore */ '../', import.meta.url)).href;
 
-async function loadLayerArray(urls, size, srgb) {
+// ビルド時の内容ハッシュがある同梱素材だけを再利用する。外部素材・未ビルド版は通常の取得。
+const revisions = typeof __PICNIC_GROUND_REVISIONS__ === 'undefined' ? {} : __PICNIC_GROUND_REVISIONS__;
+function fetchGround(url) {
+  const version = url.startsWith(GROUND_BASE) && revisions[url.slice(GROUND_BASE.length)];
+  return version ? fetchVersioned(url + '?v=' + version) : fetch(url);
+}
+
+// 大きな素材のデコード・転送を連続した1フレームに集中させない。
+function idle() {
+  return new Promise(resolve => {
+    if (globalThis.requestIdleCallback) requestIdleCallback(resolve, { timeout: 150 });
+    else setTimeout(resolve, 16);
+  });
+}
+
+async function loadLayerArray(urls, size, srgb, background = false) {
+  const blobs = await Promise.all(urls.map(async url => {
+    const response = await fetchGround(url);
+    if (!response.ok) throw Error(`地面の素材を取得できません（${response.status}） ${url}`);
+    return response.blob();
+  }));
   const data = new Uint8Array(size * size * 4 * urls.length);
   const cv = new OffscreenCanvas(size, size), g = cv.getContext('2d', { willReadFrequently: true });
-  const bitmaps = await Promise.all(urls.map(async u => createImageBitmap(await (await fetch(u)).blob(), { colorSpaceConversion: 'none' })));
-  bitmaps.forEach((bmp, i) => {
-    g.drawImage(bmp, 0, 0, size, size);
-    data.set(g.getImageData(0, 0, size, size).data, i * size * size * 4);
-    bmp.close();
-  });
+  async function copy(blob, i) {
+    const bmp = await createImageBitmap(blob, { colorSpaceConversion: 'none' });
+    try {
+      if (background) await idle();
+      g.drawImage(bmp, 0, 0, size, size);
+      data.set(g.getImageData(0, 0, size, size).data, i * size * size * 4);
+    } finally {
+      bmp.close();
+    }
+  }
+  if (background) {
+    for (const [i, blob] of blobs.entries()) await copy(blob, i);
+  } else await Promise.all(blobs.map(copy));
   const tex = new THREE.DataArrayTexture(data, size, size, urls.length);
   tex.format = THREE.RGBAFormat;
   tex.type = THREE.UnsignedByteType;
@@ -60,11 +88,11 @@ export const groundTextureFiles = (baseUrl, colorSize, normalSize) => GROUND_LAY
  */
 export async function createGroundMaterial({ layerOfCell, grid, colorSize = 1024, normalSize = 1024, baseUrl = GROUND_BASE }) {
   const names = GROUND_LAYERS.map(l => l.name);
+  const layer = (kind, size, background) => loadLayerArray(
+    names.map(n => `${baseUrl}${n}_${kind}_${size}.webp`), size, kind === 'color', background);
   const [color, normal, rough, meansJson] = await Promise.all([
-    loadLayerArray(names.map(n => `${baseUrl}${n}_color_${colorSize}.webp`), colorSize, true),
-    loadLayerArray(names.map(n => `${baseUrl}${n}_normal_${normalSize}.webp`), normalSize, false),
-    loadLayerArray(names.map(n => `${baseUrl}${n}_rough_512.webp`), 512, false),
-    fetch(`${baseUrl}means.json`).then(r => r.json())
+    layer('color', 512), layer('normal', 512), layer('rough', 512),
+    fetchGround(`${baseUrl}means.json`).then(r => r.json())
   ]);
   const means = names.map(n => new THREE.Vector3(...meansJson[n]));
   const classTex = new THREE.DataTexture(layerOfCell, grid.w, grid.h, THREE.RedFormat, THREE.UnsignedByteType);
@@ -148,5 +176,30 @@ export async function createGroundMaterial({ layerOfCell, grid, colorSize = 1024
         }`);
   };
   mat.customProgramCacheKey = () => 'real-ground-v2';
-  return mat;
+  async function refine(renderer) {
+    // すべて転送してから一度に切り替える。途中で失敗したら今の素材を保持する。
+    const replacements = [];
+    try {
+      for (const [kind, size, uniform] of [['color', colorSize, uniforms.tGColor], ['normal', normalSize, uniforms.tGNormal]]) {
+        if (size <= uniform.value.image.width) continue;
+        await idle();
+        const texture = await layer(kind, size, true);
+        replacements.push({ uniform, texture });
+        await idle();
+        renderer.initTexture(texture);
+      }
+    } catch (error) {
+      for (const { texture } of replacements) texture.dispose();
+      throw error;
+    }
+    for (const { uniform, texture } of replacements) {
+      const previous = uniform.value;
+      uniform.value = texture;
+      previous.dispose();
+    }
+  }
+  return {
+    material: mat, refine,
+    get sizes() { return [uniforms.tGColor.value.image.width, uniforms.tGNormal.value.image.width]; }
+  };
 }

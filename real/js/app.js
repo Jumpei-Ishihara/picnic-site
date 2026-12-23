@@ -371,7 +371,7 @@ export async function startRealScene(site) {
   controls.setEye(1.6, true);
   // 地形の形（別スレッド）と地面の素材を待つ
   stage('地形の形を仕上げています…');
-  await terrain.ready;
+  const ground = await terrain.ready;
   mark('地形の形と地面の素材を待つ');
   if (DEBUG) console.table(Object.fromEntries(Object.entries(terrain.timings).map(([k, v]) => [k, Math.round(v)])));
   // シェーダーを組み立てる。対応していれば並べて組み立て、そのあいだも画面は固まらない（KHR_parallel_shader_compile）
@@ -385,5 +385,10 @@ export async function startRealScene(site) {
   if (DEBUG) { console.table(marks); window.__realMarks = marks; }
   renderer.setAnimationLoop(now => { step(Math.min(0.05, (now - last) / 1000)); last = now; });
 
-  if (DEBUG) window.__real = { resScaler, shadows, THREE, data, renderer, scene, camera, sky, terrain, water, grass, trees, treeList, structures, local, picnicSet, base, audio, controls, player, tod, setView, setHour, begin, sunPath, collider };
+  // 最初の描画と操作を優先する。追加取得に失敗しても512pxのまま歩ける。
+  const groundReady = nextFrame().then(() => ground.refine(renderer)).catch(error => {
+    console.warn('地面の高解像度素材を読み込めませんでした', error);
+  });
+
+  if (DEBUG) window.__real = { ground, groundReady, resScaler, shadows, THREE, data, renderer, scene, camera, sky, terrain, water, grass, trees, treeList, structures, local, picnicSet, base, audio, controls, player, tod, setView, setHour, begin, sunPath, collider };
 }
