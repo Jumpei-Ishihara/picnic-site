@@ -67,7 +67,11 @@ export function createRealGrass({ scene, terrain, quality, rnd = Math.random }) 
   // ---- 草のマスク（1 m ごと）：R = 高さ / MAX_H、G = 密度、B = 幅の倍率 / 2
   const mask = halfTexture(G.w, G.h, 3, (i, j, v) => {
     const k = GRASS_KINDS[terrain.groundAt(G.x0 + i, G.z0 + j)];
-    v[0] = k ? k.h / MAX_H : 0; v[1] = k ? k.d : 0; v[2] = k ? k.w / 2 : 0.5;
+    // 同じ地表でも草丈と密度が数メートルごとに変わる。描画中にノイズを再計算しない。
+    const patch = k ? 0.5 + 0.25 * (Math.sin(i * 0.67 + j * 0.28) + Math.cos(j * 1.7 - i * 0.57)) : 0;
+    v[0] = k ? k.h / MAX_H * (0.66 + 0.57 * patch) : 0;
+    v[1] = k ? k.d * (0.78 + 0.25 * patch) : 0;
+    v[2] = k ? k.w / 2 : 0.5;
   });
   // ---- 地面の色（1 m ごと、線形）
   const color = halfTexture(G.w, G.h, 3, (i, j, v) => {
@@ -131,7 +135,7 @@ export function createRealGrass({ scene, terrain, quality, rnd = Math.random }) 
           grassP.xz += side * position.x * wdt + lean * h * t * t * 0.7;
           grassP.y += h * t * (1.0 - 0.18 * t * dot(lean, lean));
           vec3 objectNormal = normalize(vec3(dir.x, 0.0, dir.y) * 0.35 + vec3(side.x, 0.0, side.y) * position.x * 0.9 + vec3(0.0, 1.0, 0.0));
-          vGrassCol = texture2D(tColor, cuv).rgb;
+          vGrassCol = texture2D(tColor, cuv).rgb * mix(vec3(1.14, 1.02, 0.83), vec3(0.82, 0.93, 0.84), min(1.0, m.r * 2.0));
           vGrassT = t;
           vGrassR = aRand.x;
           #ifdef USE_TANGENT

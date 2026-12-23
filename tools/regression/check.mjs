@@ -7,12 +7,20 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 function check(ok, reason) { if (!ok) throw Error(reason); }
 window.instrument = w => {
   const stats = w.stats = { jobs:0, responses:0, failures:0, errors:[] };
-  if (params.has('delay') && !params.has('interaction') && !baseline && !w.location.pathname.includes('/real/') &&
+  if (params.has('delay') && !params.has('interaction') && !baseline &&
       Object.hasOwn(pages, w.location.pathname.split('/').pop().replace('.html', ''))) {
     const observer = new w.MutationObserver(() => {
       const walk = w.document.getElementById('s-walk');
-      if (!walk) return;
+      if (!walk || !w.document.querySelector('#start[role=dialog]')) return;
       observer.disconnect();
+      const ready = new w.MutationObserver(() => {
+        if (w.document.getElementById('loading')) return;
+        ready.disconnect();
+        stats.readyMs = Math.round(w.performance.now());
+        const resources = w.performance.getEntriesByType('resource');
+        stats.initialKB = Math.ceil(resources.reduce((n, e) => n + e.decodedBodySize, 0) / 1000);
+      });
+      ready.observe(w.document.body, {childList:true, subtree:true});
       w.document.getElementById('s-sunset').click();
       walk.click();
       walk.click();
@@ -153,10 +161,33 @@ async function interactions(frame, w, a, name) {
   }
   for (const size of sizes) {
     await resize(...size);
-    panel(el('start').querySelector('.card'), w.innerHeight);
+    const card = el('start').querySelector('.card');
+    panel(card, w.innerHeight);
+    if (el('s-lunch') && !baseline) {
+      const box = card.getBoundingClientRect();
+      check(el('bar').inert && !el('start').inert, name + ' start focus');
+      const first = el('s-lunch'), last = card.querySelector('.edition') ?? card.querySelector('summary');
+      first.focus();
+      key(first, 'Tab', {key:'Tab',shiftKey:true});
+      check(w.document.activeElement === last, name + ' reverse Tab');
+      key(last, 'Tab', {key:'Tab'});
+      check(w.document.activeElement === first, name + ' forward Tab');
+      for (const id of ['s-lunch', 's-sunset', 's-walk']) {
+        const b = el(id).getBoundingClientRect();
+        check(b.height >= 40 && b.top >= box.top && b.bottom <= box.bottom && b.left >= box.left && b.right <= box.right,
+          name + ' start action clipped ' + id + ' ' + size);
+      }
+    }
   }
   if (name === 'town_3d') return;
   el(name === 'picnic' ? 's-sit' : 's-lunch').click();
+  if (name !== 'picnic' && !baseline) {
+    check(!el('bar').inert && !el('start') && w.document.activeElement === el('view'), name + ' dock disabled');
+    w.document.body.classList.add('ui-idle');
+    el('o-more').focus();
+    check(!w.document.body.classList.contains('ui-idle') && w.getComputedStyle(el('bar')).opacity === '1', name + ' invisible focus');
+    el('o-more').blur();
+  }
   if (name === 'myoden') {
     const matches = (bearing, pitch) => Math.abs(a.player.yaw - a.sunPath.yawOfBearing(bearing)) < 1e-6 &&
       Math.abs(a.player.pitch - pitch * Math.PI / 180) < 1e-6;
@@ -299,6 +330,27 @@ async function interactions(frame, w, a, name) {
   }
 }
 
+// 秋の標準画質、ドット絵は着席、写実の妙典だけは夕景。KBは読み込み完了時の展開済みリソース。
+const references = {
+  myoden:         { maxKB:2080, image:[135,141,143,139,176,166,153,148,200,198,198,201] },
+  'myoden-far':   { maxKB:2190, image:[118,131,131,124,154,159,163,158,207,211,206,202] },
+  edogawa:        { maxKB:1620, image:[127,140,147,142,160,161,154,148,202,196,198,203] },
+  nagisa:         { maxKB:1780, image:[129,135,133,130,144,111,142,101,196,176,189,122] },
+  'real/myoden':  { maxKB:3530, image:[41,40,38,33,73,99,105,89,174,185,182,172] },
+  'real/nagisa':  { maxKB:3230, image:[125,131,120,108,122,105,91,68,173,107,178,73] },
+  'real/edogawa': { maxKB:3070, image:[126,135,140,133,141,144,140,134,179,174,174,178] }
+};
+
+// 画面を4×3に分割して、各区画の平均輝度をWebGLの左下から順に比較する。
+function signature(pixels, width, height) {
+  const values = Array(12).fill(0);
+  for (let y=0, i=0; y<height; y++) for (let x=0; x<width; x++, i+=4) {
+    const cell = Math.floor(y*3/height)*4 + Math.floor(x*4/width);
+    values[cell] += (pixels[i] + 2*pixels[i+1] + pixels[i+2]) / 4;
+  }
+  return values.map(sum => Math.round(sum * 12 / (width * height)));
+}
+
 async function run(name, quality = 'medium', season = 'autumn', fail = false, tide = 'low', failDetail = false) {
   const real = name.startsWith('real/');
   const key = real ? '__real' : pages[name] || (name === 'picnic' ? '__picnic' : '__town');
@@ -338,8 +390,15 @@ async function run(name, quality = 'medium', season = 'autumn', fail = false, ti
       result.ground = a.ground.sizes;
     }
     if ((pages[name] || real) && params.has('delay')) {
-      if (!baseline && !real) check(s.queued && a.started && a.controls.eye === 1.55 &&
-        !w.document.getElementById('start') && a.tod.hour === a.data.viewpoints.lunch.hour, name + ' early walk');
+      if (!baseline) {
+        if (!params.has('source') && season === 'autumn' && quality === 'medium' && !fail) {
+          check(s.initialKB > 0 && s.initialKB <= references[name].maxKB, name + ' startup KB ' + s.initialKB);
+          check(s.readyMs > 0 && s.readyMs < 40000, name + ' startup time ' + s.readyMs);
+        }
+        check(s.queued && (real || a.started) && a.controls.eye === (real ? 1.6 : 1.55) &&
+          !w.document.getElementById('start') && a.tod.hour === a.data.viewpoints.lunch.hour, name + ' early walk');
+        if (name.endsWith('myoden')) check(Math.abs(a.player.yaw - a.sunPath.yawOfBearing(56)) < 1e-6, name + ' bridge bearing');
+      }
       const loads = s.terrain;
       check(loads?.length === (name.endsWith('nagisa') ? 4 : 5) && new Set(loads.map(r => r.url)).size === loads.length &&
         Math.max(...loads.map(r => r.start)) < Math.min(...loads.map(r => r.end)), name + ' terrain requests ' + JSON.stringify(loads));
@@ -374,7 +433,10 @@ async function run(name, quality = 'medium', season = 'autumn', fail = false, ti
         result[view] = info.render.calls;
         const pix = read();
         if (fail) check(pix.every((v,i) => v === originals[name][i]), 'fallback differs');
-        else if (view === 'lunch') originals[name] = pix;
+        else if (view === 'lunch') {
+          originals[name] = pix;
+          if (!baseline && season === 'autumn' && tide === 'low') result.image = signature(pix, 320, 180);
+        }
         await save(view);
         if (view === 'lunch' && !fail && params.has('isolate')) {
           const volume = a.pixel.setVolumetric;
@@ -432,8 +494,27 @@ async function run(name, quality = 'medium', season = 'autumn', fail = false, ti
       }
       if (!fail && name === 'myoden' && season === 'autumn' && params.has('export')) await exportsTest(a,s);
     } else if (!real) a.step(0);
-    else renderer.render(a.scene, a.camera);
+    else if (!baseline && params.has('delay') && quality === 'medium') {
+      const sunset = name === 'real/myoden';
+      a.setView(sunset ? 'sunset' : 'lunch');
+      a.step(0);
+      if (sunset) check(a.tod.hour === 16.65, 'sunset behind overpass');
+      const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+      const pixels = new Uint8Array(width*height*4);
+      gl.readPixels(0,0,width,height,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+      result.image = signature(pixels, width, height);
+      if (sunset) {
+        const sun = a.sky.state.sunDir.clone().multiplyScalar(1000).add(a.camera.position).project(a.camera);
+        const center = Math.floor((sun.y+1)*height/2) * width + Math.floor((sun.x+1)*width/2);
+        check(pixels[center*4+2] > 235, 'sun disk obscured ' + pixels[center*4+2]);
+      }
+    } else renderer.render(a.scene, a.camera);
     check(!gl.getError() && !gl.isContextLost() && !s.errors.length, label + ' GL ' + JSON.stringify(s));
+    if (result.image && !params.has('source')) {
+      const delta = result.image.map((v,i) => Math.abs(v - references[name].image[i]));
+      result.meanError = delta.reduce((sum,v) => sum+v,0) / delta.length;
+      check(result.meanError <= 12 && Math.max(...delta) <= 36, label + ' image changed ' + result.image);
+    }
     await send(JSON.stringify(result));
   } finally { frame.remove(); }
 }
@@ -497,7 +578,37 @@ async function labTest() {
     await send(png,'file=' + canvas.parentElement.textContent.trim() + '.png');
   }
 }
+async function galleries() {
+  for (const [path, count] of [['index.html',6], ['real/index.html',3]]) {
+    const f = document.createElement('iframe');
+    f.src = '/picnic-site/' + path;
+    f.width = 320; f.height = 568;
+    await new Promise(resolve => { f.onload = resolve; document.body.append(f); });
+    const d = f.contentDocument;
+    const links = [...d.querySelectorAll('.places a')];
+    const names = links.map(a => a.getAttribute('aria-label') || a.textContent.trim());
+    check(new Set(names).size === (count === 6 ? 9 : 3), path + ' link names');
+    check(d.images.length === count, path + ' preview count');
+    for (const img of d.images) {
+      img.loading = 'eager';
+      await img.decode();
+      check(img.naturalWidth === 640 && img.naturalHeight === 360 && img.alt, path + ' preview');
+    }
+    for (const width of [320,390,844,1280]) {
+      f.width = width;
+      await wait(40);
+      check(d.documentElement.scrollWidth <= width && d.body.scrollWidth <= width, path + ' overflow ' + width);
+      for (const a of links) {
+        a.focus();
+        check(a === d.activeElement && a.offsetHeight >= 44, path + ' inaccessible ' + a.href);
+      }
+    }
+    f.remove();
+    await send(path + ' gallery passed');
+  }
+}
 try {
+  if (params.has('interaction') && !baseline) await galleries();
   if (params.has('lab')) await labTest();
   if (params.has('live')) await liveTest();
   const names = params.has('lab') || params.has('live') ? [] : (params.get('pages') || null)?.split(',') || [...Object.keys(pages), 'real/myoden', 'real/nagisa', 'real/edogawa', 'picnic', 'town_3d'];

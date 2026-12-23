@@ -4,7 +4,8 @@ import { resolveView } from './site.js';
 export function createSitePlayer({ views, season, sunPath, base, controls, player,
   setHour, lieDown, markView, standingEye, onView, sheetViews = ['lunch'] }) {
   let travel = 0;
-  function setView(name) {
+  function setView(name, animate = false) {
+    const from = player.yaw;
     travel = 0;
     if (name === 'nap') return lieDown();
     const v = resolveView(name, views[name], season, sunPath, sheetViews.includes(name) ? base : null);
@@ -15,7 +16,16 @@ export function createSitePlayer({ views, season, sunPath, base, controls, playe
     onView?.(v);
     controls.setEye(v.eye, true);
     controls.settle();
+    if (animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) controls.easeTurn(from);
     markView(name);
+  }
+  function startWalk(site) {
+    setView('lunch');
+    controls.setEye(standingEye);
+    if (!base.isHome) return;
+    if (site === 'myoden') player.yaw = sunPath.yawOfBearing(innerWidth < innerHeight ? 50 : 56);
+    player.pitch = (site === 'nagisa' ? -3 : -1) * Math.PI / 180;
+    markView(null);
   }
   function update(dt) {
     controls.update(dt);
@@ -28,5 +38,5 @@ export function createSitePlayer({ views, season, sunPath, base, controls, playe
       travel = 0;
     }
   }
-  return { setView, update, resetTravel() { travel = 0; } };
+  return { setView, startWalk, update, resetTravel() { travel = 0; } };
 }

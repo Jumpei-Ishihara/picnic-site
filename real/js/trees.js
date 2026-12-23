@@ -179,7 +179,7 @@ export async function createRealTrees({ scene, trees, heightAt, season, leafScal
     // 木ごとの置き方（位置・向き・大きさ）
     const mats = list.map(tr => {
       // 高さは樹冠の半径から（桜は低く横に広い）
-      const h = kind === 'cherry' ? 4.5 + tr.r * 1.0 : 5 + tr.r * 1.5;
+      const h = (kind === 'cherry' ? 4.5 + tr.r : 5 + tr.r * 1.5) * (0.86 + 0.28 * treeHash(tr.z, tr.x));
       // 横は樹冠の直径に合わせる（形がゆがみすぎない 0.7〜1.4 倍の範囲で）
       const sxz = Math.min(h * 1.4, Math.max(h * 0.7, (tr.r * 2) / Math.max(0.2, proto.spread)));
       q.setFromAxisAngle(up, treeHash(tr.x * 7, tr.z) * Math.PI * 2);

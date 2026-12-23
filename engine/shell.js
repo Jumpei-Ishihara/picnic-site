@@ -106,34 +106,3 @@ export function mountPicnicShell(cfg, root = document.body) {
   root.insertAdjacentHTML('afterbegin', renderPicnicShellHTML(cfg));
   return root;
 }
-
-// 地形の準備中にも選べる。最後に押したボタンを準備完了時に一度だけ実行する。
-export function bindSceneStart(audio) {
-  const card = document.getElementById('start');
-  const buttons = card.querySelectorAll('.btns button');
-  const status = document.createElement('span');
-  status.setAttribute('role', 'status');
-  card.querySelector('small').prepend(status);
-  let pending, begin;
-  function launch() {
-    if (!pending || !begin) return;
-    const view = pending.id.slice(2);
-    cancel();
-    begin(view === 'walk' ? null : view);
-  }
-  function choose(event) {
-    pending = event.currentTarget;
-    audio.init(); // iOSでもユーザー操作の中で音声を有効にする
-    if (!begin) {
-      for (const button of buttons) button.setAttribute('aria-pressed', String(button === pending));
-      status.textContent = pending.textContent + ' を準備中… ';
-    }
-    launch();
-  }
-  function cancel() {
-    pending = null;
-    for (const button of buttons) button.removeEventListener('click', choose);
-  }
-  for (const button of buttons) button.addEventListener('click', choose);
-  return { ready(fn) { begin = fn; launch(); }, cancel };
-}

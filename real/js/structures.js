@@ -1,7 +1,7 @@
 // 写実版の遠景と構造物：鉄橋・送電線と鉄塔・家並み・高い建物・両岸の水際（護岸・船着場・ヨシの帯）・遠景の影絵
 //   形の作り方はドット絵版のもの（engine/structures.js・engine/backdrop.js・realsite/edogawa-banks.js）を使い、素材だけ PBR にする
 import * as THREE from 'three';
-import { createBridge, createPowerLines, createHouses, railCorridor, windowTextures } from '../../engine/structures.js';
+import { createBridge, createPowerLines, createHouses, railCorridor, apartmentWindows, windowTextures } from '../../engine/structures.js';
 import { createBackdrop } from '../../engine/backdrop.js';
 import { createBanks } from '../../realsite/edogawa-banks.js';
 import { mulberry32 } from '../../engine/pixel-kit.js';
@@ -60,6 +60,28 @@ function foliageMassMaterial() {
   };
   m.customProgramCacheKey = () => 'real-foliage-mass';
   return m;
+}
+
+// 屋根の三角形のうち内接円が最大のものを使う。凹形の建物でも設備がはみ出さない。
+function roofUnit(geo, y, height) {
+  const pos = geo.attributes.position;
+  const tri = new THREE.Triangle();
+  let radius = 2, center;
+  const { start, count } = geo.groups[0];
+  for (let i = start; i < start + count; i += 3) {
+    if (pos.getY(i) < height - 0.01) continue;
+    tri.setFromAttributeAndIndices(pos, i, i+1, i+2);
+    const { a, b, c } = tri;
+    const u = b.distanceTo(c), v = c.distanceTo(a), w = a.distanceTo(b);
+    const r = 2 * tri.getArea() / (u + v + w);
+    if (!(r > radius)) continue;
+    radius = r;
+    center = a.clone().multiplyScalar(u).addScaledVector(b, v).addScaledVector(c, w).divideScalar(u + v + w);
+  }
+  if (!center) return;
+  const size = Math.min(5, radius);
+  return new THREE.Matrix4().makeScale(size * 1.4, size * 0.7, size)
+    .setPosition(center.x, y + height + size * 0.35, center.z);
 }
 
 /**
@@ -129,27 +151,52 @@ export function createRealStructures({ scene, data, terrain, level, collider, se
     group.add(more.group);
   }
 
-  // ---- 8 階以上の建物（OSM の形を押し出す。壁の模様は 2 階分 × 2 窓 = 7 m × 6.2 m）
-  {
-    const win = windowTextures({ cols: 2, rows: 2, lit: 0, rnd, glass: '#4f6074' });
-    smoothTex(win.map);
-    win.map.repeat.set(1 / 7, 1 / 6.2);
-    const mats = { wall: pbr({ color: '#d6d2c8', map: win.map, roughness: 0.6, metalness: 0.05 }), roof: pbr({ color: '#9a978f' }), plain: pbr({ color: '#e2e2de' }) };
-    for (const b of L.buildings ?? []) {
-      const shape = new THREE.Shape(b.footprint.map(([x, z]) => new THREE.Vector2(x, -z)));
-      const geo = new THREE.ExtrudeGeometry(shape, { depth: b.height, bevelEnabled: false }).rotateX(-Math.PI / 2);
-      const m = new THREE.Mesh(geo, buildingMaterials?.(b, mats) ?? [mats.roof, mats.wall]);
-      m.position.y = terrain.heightAt(b.x, b.z) - 0.5;
-      m.castShadow = m.receiveShadow = true;
-      group.add(m);
+  // ---- 集合住宅。窓と夜の明かりには共通の模様を使い、壁の色と窓の位置を棟ごとにずらす。
+  const win = apartmentWindows(mulberry32(417));
+  const wall = pbr({ map: smoothTex(win.map), roughness: 0.66, vertexColors: true,
+    emissive: '#ffd297', emissiveMap: smoothTex(win.emissiveMap), emissiveIntensity: 0 });
+  const mats = { wall, roof: pbr({ color: '#9a978f' }), plain: pbr({ color: '#e2e2de' }) };
+  const colors = ['#d7c5b5', '#ebe6d8', '#c4cbd1', '#d6d2c8', '#c9b7aa'].map(c => new THREE.Color(c));
+  const units = [];
+  for (const b of L.buildings ?? []) {
+    const shape = new THREE.Shape(b.footprint.map(([x, z]) => new THREE.Vector2(x, -z)));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: b.height, bevelEnabled: false }).rotateX(-Math.PI / 2);
+    const m = new THREE.Mesh(geo, buildingMaterials?.(b, mats) ?? [mats.roof, wall]);
+    m.position.y = terrain.heightAt(b.x, b.z) - 0.5;
+    m.castShadow = m.receiveShadow = true;
+    group.add(m);
+    if (m.material[1] !== wall) continue;
+    const seed = Math.abs(Math.round(13 * b.x + 31 * b.z));
+    const tint = colors[seed % colors.length];
+    const { uv } = geo.attributes;
+    const rgb = new Float32Array(uv.count * 3);
+    for (let i = 0; i < uv.count; i++) {
+      tint.toArray(rgb, 3 * i);
+      uv.setX(i, uv.getX(i) + (seed % 8) * 3.5);
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+    if (Math.hypot(b.x, b.z) < 850) {
+      const unit = roofUnit(geo, m.position.y, b.height);
+      if (unit) units.push(unit);
     }
   }
+  if (units.length) {
+    const equipment = new THREE.InstancedMesh(new THREE.BoxGeometry(), mats.roof, units.length);
+    units.forEach((matrix, i) => equipment.setMatrixAt(i, matrix));
+    group.add(equipment);
+  }
+  // 押し出した低層棟のUVはメートル単位。戸建て用の0〜1のUVとは縮尺を分ける。
+  const lowMap = houseWin.map.clone();
+  lowMap.repeat.set(1 / 7, 1 / 6.2);
+  const lowWall = pbr({ color: '#ded8cc', map: lowMap });
+  const siding = pbr({ color: '#b7bfc2', roughness: 0.63, metalness: 0.15 });
   // ---- 近景のまわりの建物（倉庫・家・公園の管理棟など。高さ 25 m 未満）。屋根は空中写真の色。中には入れない
   for (const b of L.nearBuildings ?? []) {
     const shape = new THREE.Shape(b.footprint.map(([x, z]) => new THREE.Vector2(x, -z)));
     const geo = new THREE.ExtrudeGeometry(shape, { depth: b.height, bevelEnabled: false }).rotateX(-Math.PI / 2);
     const roofColor = b.roof ?? (b.kind === 'warehouse' || b.kind === 'industrial' ? '#8fa6a8' : '#8a8076');
-    const m = new THREE.Mesh(geo, [pbr({ color: roofColor }), houseWall]);
+    const industrial = b.kind === 'warehouse' || b.kind === 'industrial';
+    const m = new THREE.Mesh(geo, [pbr({ color: roofColor }), industrial ? siding : lowWall]);
     m.position.y = Math.min(...b.footprint.map(([x, z]) => terrain.heightAt(x, z))) - 0.3;
     m.castShadow = m.receiveShadow = true;
     group.add(m);
@@ -195,6 +242,9 @@ export function createRealStructures({ scene, data, terrain, level, collider, se
   return {
     group, power, houses, banks, backdrop, houseWall,
     /** 毎フレーム：影絵の色（空の地平・天頂の色、太陽の向き、夜） */
-    update({ horizon, top, sunDir, night }, cameraPos) { backdrop.update({ horizon, top, sunDir, night }, cameraPos); }
+    update({ horizon, top, sunDir, night }, cameraPos) {
+      wall.emissiveIntensity = 1.3 * night;
+      backdrop.update({ horizon, top, sunDir, night }, cameraPos);
+    }
   };
 }

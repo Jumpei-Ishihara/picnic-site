@@ -5,6 +5,48 @@ import { runWorkerTask } from '../engine/worker-task.js';
 import { getQuality } from '../real/js/quality.js';
 import { getSeason } from '../engine/season.js';
 import { createBridgeClient } from '../engine/bridge-client.js';
+import { createSitePlayer } from '../engine/site-player.js';
+
+test('walk framing follows orientation only at home and easing respects motion preferences', () => {
+  const { innerWidth, innerHeight, matchMedia } = globalThis;
+  const player = { yaw:0 }, turns = [];
+  const base = {
+    isHome:true,
+    fromHome(x,z,yaw) { return this.isHome ? {x,z,yaw} : {x:12,z:14,yaw:1.2}; }
+  };
+  const controls = {
+    mode:'walk', cancelWalk() {}, settle() {},
+    setEye(eye) { this.eye = eye; }, easeTurn(yaw) { turns.push(yaw); }
+  };
+  const nav = createSitePlayer({
+    base, controls, player, standingEye:1.55, season:'autumn', markView() {},
+    views:{lunch:{x:1,z:2,bearing:115,pitch:-4,eye:0.75,hour:12}},
+    sunPath:{yawOfBearing:b => b * Math.PI / 180}
+  });
+  try {
+    globalThis.innerHeight = 844;
+    for (const [w,b] of [[390,50],[1280,56]]) {
+      globalThis.innerWidth = w;
+      nav.startWalk('myoden');
+      assert.equal(player.yaw, b * Math.PI / 180);
+      assert.equal(controls.eye, 1.55);
+    }
+    base.isHome = false;
+    nav.startWalk('myoden');
+    assert.deepEqual([player.x,player.z,player.yaw],[12,14,1.2]);
+    globalThis.matchMedia = () => ({matches:true});
+    nav.setView('lunch', true);
+    assert.deepEqual(turns, []);
+    globalThis.matchMedia = () => ({matches:false});
+    base.isHome = true;
+    nav.setView('lunch', true);
+    nav.setView('lunch');
+    assert.deepEqual(turns, [1.2]);
+    assert.equal(controls.eye, 0.75);
+  } finally {
+    Object.assign(globalThis, { innerWidth, innerHeight, matchMedia });
+  }
+});
 
 test('Worker constructor/postMessage/runtime/timeout failures each fall back once', async () => {
   const original = globalThis.Worker;

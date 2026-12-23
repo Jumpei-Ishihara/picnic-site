@@ -95,7 +95,7 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/favicon.ico') return send('', 'text/plain', 204);
   const rel = url.pathname.replace(/^\/picnic-site\//, '');
   const ext = path.extname(rel);
-  const allowed = source ? /^(engine|realsite|scenes|real|dev|node_modules\/three)\/|^[\w-]+\.(html|css|js)$/.test(rel) : files.includes(rel);
+  const allowed = source ? /^(engine|previews|realsite|scenes|real|dev|node_modules\/three)\/|^[\w-]+\.(html|css|js)$/.test(rel) : files.includes(rel);
   if (!allowed || !fs.statSync(path.join(dist, rel), { throwIfNoEntry:false })?.isFile()) {
     missing.add(rel);
     return send('missing', 'text/plain', 404);

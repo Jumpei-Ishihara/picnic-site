@@ -146,3 +146,28 @@ body.ui-idle #joy.fade:not(.active) { opacity: 0; } /* 待機中のスティッ�
 }
 
 #bar.dock button:disabled { opacity: 0.4; cursor: default; }
+
+/* 風景の操作を始める前は、3つの選択肢と今の端末の操作方法を優先する。 */
+#start[role=dialog] .card { padding: 20px; background: rgba(19,24,37,.92); }
+#start[role=dialog] .intro { color: #d4dfeb; line-height: 1.6; }
+#start[role=dialog] .btns { display:grid; grid-template-columns:repeat(3,1fr); margin:16px 0 10px; }
+#start[role=dialog] .btns button { padding: 9px 4px; font-size: 13px; min-height:44px; }
+#start[role=dialog] small, #start .edition { display:block; font-size:12px; }
+#start .edition { color:var(--accent); margin-top:8px; }
+#start details { margin-top:12px; border-top:1px solid var(--line); padding-top:9px; }
+#start summary { cursor:pointer; font-size:13px; }
+#start [role=status]:not(:empty) { display:block; color:var(--accent); margin:6px 0; }
+#bar:focus-within { transition:none; }
+:where(button, a, summary, input):focus-visible { outline: 3px solid #ffe19e; outline-offset: 2px; }
+#quality-row small { color:var(--muted); }
+@media(max-width:420px) {
+  #start[role=dialog] .card { padding:16px; }
+  #start[role=dialog] .btns { grid-template-columns: 1fr; gap:6px; margin:10px 0; }
+  #start[role=dialog] h1 { font-size:18px; }
+}
+@media(max-height:430px) {
+  #start[role=dialog] .card { padding:10px 16px; }
+  #start[role=dialog] .btns { margin:6px 0; }
+  #start[role=dialog] .intro { display:none; }
+}
+#start .edition-label { white-space:nowrap; color:#c4d9f9; font-size:12px; font-weight:500; }

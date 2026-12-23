@@ -56,13 +56,15 @@ export function bindTimeControls({ tod, input, label, autoButton }) {
  */
 export function createAutoHide({ idleMs = 2500, isPinned = () => false } = {}) {
   const body = document.body;
+  const pinned = () => isPinned() || document.activeElement?.closest?.('#bar, #menu, #export');
   let timer = 0;
   const schedule = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => { if (isPinned()) schedule(); else body.classList.add('ui-idle'); }, idleMs);
+    timer = setTimeout(() => { if (pinned()) schedule(); else body.classList.add('ui-idle'); }, idleMs);
   };
   const show = () => { body.classList.remove('ui-idle'); schedule(); };
-  const hide = () => { if (!isPinned()) { clearTimeout(timer); body.classList.add('ui-idle'); } };
+  const hide = () => { if (!pinned()) { clearTimeout(timer); body.classList.add('ui-idle'); } };
+  window.addEventListener('focusin', e => { if (e.target.closest?.('#bar, #menu, #export')) show(); });
   // ボタンを押していないマウスの動き＝UI を探している。ドラッグ中（見回し）は風景を見ている
   window.addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && e.buttons === 0) show(); }, { passive: true });
   window.addEventListener('pointerdown', e => { if (e.target.closest && e.target.closest('button, input, a, #menu, #export')) show(); }, { passive: true });

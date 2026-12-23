@@ -7,22 +7,27 @@ export const QUALITY = {
 };
 const STORAGE_KEY = 'picnic-site:real-quality';
 
+/** @param {string|null} key @returns {key is keyof typeof QUALITY} */
+function isQuality(key) { return key !== null && Object.hasOwn(QUALITY, key); }
+
 export function getQuality() {
   let key = null;
   try { key = new URLSearchParams(location.search).get('quality'); } catch { key = null; }
-  if (!Object.hasOwn(QUALITY, key)) { try { key = localStorage.getItem(STORAGE_KEY); } catch { key = null; } }
-  if (Object.hasOwn(QUALITY, key)) return QUALITY[key];
+  if (!isQuality(key)) { try { key = localStorage.getItem(STORAGE_KEY); } catch { key = null; } }
+  if (isQuality(key)) return QUALITY[key];
   if (matchMedia('(pointer: coarse)').matches) return QUALITY.low;
   return devicePixelRatio >= 2 ? QUALITY.high : QUALITY.medium;
 }
 
 /** ⚙️ の「画質」の行。押すと覚えて読み直す */
+/** @param {HTMLElement} row @param {{key:string}} current */
 export function bindQualityUI(row, current) {
   for (const q of Object.values(QUALITY)) {
     const b = document.createElement('button');
     b.textContent = q.label;
     b.title = `画質を「${q.label}」にする（読み直します）`;
     b.classList.toggle('on', q.key === current.key);
+    b.setAttribute('aria-pressed', String(q.key === current.key));
     b.addEventListener('click', () => {
       if (q.key === current.key) return;
       try { localStorage.setItem(STORAGE_KEY, q.key); } catch { /* URL で渡す */ }
@@ -32,9 +37,16 @@ export function bindQualityUI(row, current) {
     });
     row.append(b);
   }
+  const note = document.createElement('small');
+  note.textContent = '変更すると再読み込みします';
+  row.append(note);
 }
 
 /** ?debug のときの表示：fps・描画命令の数・三角形の数 */
+/**
+ * @param {{info:{render:{calls:number,triangles:number}},domElement:HTMLCanvasElement}} renderer
+ * @param {null|(()=>string)} extra
+ */
 export function createDebugHud(renderer, extra = null) {
   const el = document.createElement('div');
   el.style.cssText = 'position:fixed;right:8px;top:8px;z-index:50;font:11px/1.4 ui-monospace,monospace;color:#fff;background:rgba(0,0,0,.55);padding:6px 8px;border-radius:6px;white-space:pre;pointer-events:none';

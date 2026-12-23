@@ -9,5 +9,5 @@
     "strict": true,
     "types": []
   },
-  "include": ["engine/site.js", "engine/frame-clock.js"]
+  "include": ["engine/site.js", "engine/frame-clock.js", "engine/start-card.js", "real/js/quality.js"]
 }

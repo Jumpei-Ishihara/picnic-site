@@ -18,7 +18,8 @@
   </script>
   <script type="module">
     import * as THREE from 'three';
-    import { mountPicnicShell, bindSceneStart } from './engine/shell.js';
+    import { mountPicnicShell } from './engine/shell.js';
+    import { bindSceneStart, enterScene } from './engine/start-card.js';
     import { createGridGround } from './realsite/pony.js';
     import { mulberry32, createToon, RAMP, rampify } from './engine/pixel-kit.js';
     import { createPixelRenderer } from './engine/pixel-renderer.js';
@@ -77,7 +78,7 @@
       }
     });
     const audio = createAudio();
-    const startCard = bindSceneStart(audio);
+    const startCard = bindSceneStart(audio, 'nagisa');
     try {
 
     const BASE = 'scenes/nagisa/';
@@ -487,7 +488,7 @@
       },
     });
     const { setView } = navigation;
-    for (const k of Object.keys(data.viewpoints)) btn('v-' + k, () => setView(k));
+    for (const k of Object.keys(data.viewpoints)) btn('v-' + k, () => setView(k, true));
     bindSeasonUI(document.getElementById('season-row'), SEASON);
     for (const el of document.querySelectorAll('#start p, #credit')) el.innerHTML = el.innerHTML.replace('2026年10月18日', `${dateText(SEASON)}（${SEASON.label}）`);
     bindBaseCampUI({ base, toast, bind: btn, player: () => ({ x: player.x, z: player.z, yaw: player.yaw }), isEnabled: () => started && !capture.busy });
@@ -495,7 +496,7 @@
       if (!sceneKey(e) || e.repeat) return;
       const v = { Digit1: 'lunch', Digit2: 'nap', Digit3: 'sunset', Digit4: 'river', Digit5: 'cafe', Digit6: 'pony' }[e.code];
       if (!started || capture.busy) return;
-      if (v) setView(v);
+      if (v) setView(v, true);
       if (e.code === 'KeyP') exportPNG();
       if (e.code === 'KeyR') recordLoop(1);
 
@@ -530,13 +531,7 @@
     // ---- スタート画面
     function begin(view) {
       started = true;
-      document.getElementById('start').remove();
-      audio.init();
-      if (view) setView(view);
-      else { setView('lunch'); controls.setEye(1.55); }
-      controls.setMode('walk'); // スマホのスティックの表示を更新
-      if (!IS_TOUCH) document.getElementById('help').classList.remove('hidden');
-      autoHide.show();
+      enterScene(view, { site:'nagisa', setView, navigation, controls, isTouch:IS_TOUCH, autoHide });
     }
 
     // ============================================================================

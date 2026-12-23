@@ -32,8 +32,10 @@ const SKY_VERT = /* glsl */`
   varying vec3 vDir;
   #include <logdepthbuf_pars_vertex>
   void main() {
-    vDir = normalize((modelMatrix * vec4(position, 0.0)).xyz);
-    gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
+    // 空は無限遠。水面反射用のカメラでも移動による日輪のずれを生じさせない。
+    vec3 offset = mat3(modelMatrix) * position;
+    vDir = normalize(offset);
+    gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * offset, 1.0);
     #include <logdepthbuf_vertex>
   }`;
 const SKY_FRAG = /* glsl */`
@@ -72,7 +74,7 @@ const SKY_FRAG = /* glsl */`
  * @param {number} [o.shadowExtent] 影の範囲（カメラのまわり、m）
  * @param {number} [o.haze]      霞の濃さ（FogExp2 の density）
  */
-export function createRealSky({ renderer, scene, sunPath, shadowSize = 2048, shadowExtent = 70, haze = 0.0004, hour = 12, exposure = 0.55 }) {
+export function createRealSky({ renderer, scene, sunPath, shadowSize = 2048, shadowExtent = 70, haze = 0.00053, hour = 12, exposure = 0.55 }) {
   const uniforms = {
     uSun: { value: new THREE.Vector3(0, 1, 0) },
     uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uWarm: { value: new THREE.Color() },
@@ -86,7 +88,6 @@ export function createRealSky({ renderer, scene, sunPath, shadowSize = 2048, sha
   sky.frustumCulled = false;
   sky.name = 'sky';
   scene.add(sky);
-  renderer.toneMappingExposure = exposure;
 
   // 環境光を作るための空（同じマテリアル）
   const envScene = new THREE.Scene();
@@ -135,11 +136,14 @@ export function createRealSky({ renderer, scene, sunPath, shadowSize = 2048, sha
     sun.color.copy(whiteSun).lerp(warmSun, golden);
     sun.intensity = 8.2 * day * (0.45 + 0.55 * smooth(0, 20, el));
     sun.visible = day > 0.01;
-    hemi.intensity = 0.04 + 0.1 * day;
+    // 低い太陽を正面から見たときも、岸辺の陰に階調を残す。昼と夜は変えない。
+    const fill = golden * smooth(-4, 2, el);
+    renderer.toneMappingExposure = exposure * (1 + 0.18 * fill);
+    hemi.intensity = 0.04 + 0.1 * day + 0.4 * fill;
     // 霞の色は地平の色（太陽の反対側と太陽側の間）に合わせて、遠くが空に溶けるように
     scene.fog.color.copy(k.horizon).lerp(k.warm, 0.25 * golden).multiplyScalar(uniforms.uScale.value);
     // 夕方は空の光が地平の暖色に偏り、逆光の物は暗い影になる。環境光を弱める
-    scene.environmentIntensity = 0.7 * (0.45 + 0.55 * smooth(4, 25, el));
+    scene.environmentIntensity = 0.7 * (0.45 + 0.55 * smooth(4, 25, el)) * (1 + 0.3 * fill);
     if (Math.abs(h - envHour) > 0.04) {
       envRT?.dispose();
       envRT = pmrem.fromScene(envScene, 0, 1, 200);

@@ -18,7 +18,8 @@
   </script>
   <script type="module">
     import * as THREE from 'three';
-    import { mountPicnicShell, bindSceneStart } from './engine/shell.js';
+    import { mountPicnicShell } from './engine/shell.js';
+    import { bindSceneStart, enterScene } from './engine/start-card.js';
     import { mulberry32, createToon, RAMP, rampify } from './engine/pixel-kit.js';
     import { createPixelRenderer } from './engine/pixel-renderer.js';
     import { createSky } from './engine/sky.js';
@@ -73,7 +74,7 @@
       }
     });
     const audio = createAudio();
-    const startCard = bindSceneStart(audio);
+    const startCard = bindSceneStart(audio, 'myoden-far');
     try {
 
     const BASE = 'scenes/myoden-far/';
@@ -505,7 +506,7 @@
       lieDown, markView, standingEye:1.55, sheetViews:SHEET_VIEWS,
     });
     const { setView } = navigation;
-    for (const k of Object.keys(data.viewpoints)) btn('v-' + k, () => setView(k));
+    for (const k of Object.keys(data.viewpoints)) btn('v-' + k, () => setView(k, true));
     bindSeasonUI(document.getElementById('season-row'), SEASON);
     for (const k of Object.keys(data.water.tides)) {
       const el = document.getElementById('tide-' + k);
@@ -522,7 +523,7 @@
       if (!sceneKey(e) || e.repeat) return;
       const v = { Digit1: 'lunch', Digit2: 'nap', Digit3: 'photo', Digit4: 'sunset', Digit5: 'bridge', Digit6: 'town' }[e.code];
       if (!started || capture.busy) return;
-      if (v) setView(v);
+      if (v) setView(v, true);
       if (e.code === 'KeyP') exportPNG();
       if (e.code === 'KeyR') recordLoop(1);
 
@@ -557,13 +558,7 @@
     // ---- スタート画面
     function begin(view) {
       started = true;
-      document.getElementById('start').remove();
-      audio.init();
-      if (view) setView(view);
-      else { setView('lunch'); controls.setEye(1.55); }
-      controls.setMode('walk'); // スマホのスティックの表示を更新
-      if (!IS_TOUCH) document.getElementById('help').classList.remove('hidden');
-      autoHide.show();
+      enterScene(view, { site:'myoden-far', setView, navigation, controls, isTouch:IS_TOUCH, autoHide });
     }
 
     // ============================================================================

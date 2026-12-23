@@ -10,6 +10,7 @@ import { createPlayerController } from '../../engine/player.js';
 import { SEASONS, seasonalSunPath, dateText, FAUNA } from '../../engine/season.js';
 import { createPicnicSet } from '../../engine/picnic-set.js';
 import { createBaseCamp, bindBaseCampUI } from '../../engine/basecamp.js';
+import { bindSceneStart, enterScene } from '../../engine/start-card.js';
 import { createAudio } from '../../engine/audio.js';
 import { sceneKey, bindButton as btn, createToast, bindTimeControls, createAutoHide, placeAboveDock } from '../../engine/ui.js';
 import { createRealTerrain } from './terrain.js';
@@ -183,7 +184,7 @@ export async function startRealScene(site) {
   mark('動かない物をまとめる');
 
   const toast = createToast(document.getElementById('toast'));
-  const audio = createAudio();
+  const audio = site.entry.audio;
   const FOOT = { paved: 'stone', road: 'stone', revetment: 'stone', dirt: 'grass' };
   let started = false;
   // 床の高さを決めた視点（カフェの 3 階など）：3 m 以上歩いたら地面に戻る
@@ -236,15 +237,19 @@ export async function startRealScene(site) {
     controls.settle();
     markView(lying ? null : 'nap');
   }
+  // 秋の妙典は日没直前に高架が太陽を隠す。橋の上に日輪を残す。
+  const views = site.id === 'myoden' && SEASON.key === 'autumn'
+    ? { ...data.viewpoints, sunset: { ...data.viewpoints.sunset, hour: 16.65 } }
+    : data.viewpoints;
   const navigation = createSitePlayer({
-    views:data.viewpoints, season:SEASON.key, sunPath, base, controls, player, setHour, lieDown, markView,
+    views, season:SEASON.key, sunPath, base, controls, player, setHour, lieDown, markView,
     standingEye:1.6, onView({ floorY, pose }) {
       floorOverride = floorY !== undefined ? { y:floorY, x:pose.x, z:pose.z } : null;
       shadows.invalidate();
     }
   });
   const { setView } = navigation;
-  for (const k of VIEWS) btn('v-' + k, () => setView(k));
+  for (const k of VIEWS) btn('v-' + k, () => setView(k, true));
   for (const ss of Object.values(REAL_SEASONS)) {
     const b = document.createElement('button');
     b.textContent = `${ss.icon} ${ss.label}`;
@@ -277,25 +282,15 @@ export async function startRealScene(site) {
     if (!sceneKey(e) || e.repeat) return;
     if (!started) return;
     const m = /^Digit([1-9])$/.exec(e.code);
-    if (m && site.viewKeys[m[1] - 1] && data.viewpoints[site.viewKeys[m[1] - 1]]) setView(site.viewKeys[m[1] - 1]);
+    if (m && site.viewKeys[m[1] - 1] && data.viewpoints[site.viewKeys[m[1] - 1]]) setView(site.viewKeys[m[1] - 1], true);
     if (e.code === 'Escape') { menuEl.classList.add('hidden'); document.getElementById('o-more').classList.remove('on'); }
 
   });
 
   function begin(view) {
     started = true;
-    document.getElementById('start').remove();
-    audio.init();
-    if (view) setView(view);
-    else { setView('lunch'); controls.setEye(1.6); }
-    controls.setMode('walk');
-    if (!IS_TOUCH) document.getElementById('help').classList.remove('hidden');
-    autoHide.show();
+    enterScene(view, { site:site.id, setView, navigation, controls, isTouch:IS_TOUCH, autoHide });
   }
-  btn('s-lunch', () => begin('lunch'));
-  btn('s-sunset', () => begin('sunset'));
-  btn('s-walk', () => begin(null));
-
   // ---- 場所の名前と水までの距離（8 方向に 2 m おき、60 m まで。0.5 m 以内なら前の答え）
   let dwCache = { x: 1e9, z: 1e9, d: 999 };
   function distToWater(x, z) {
@@ -381,6 +376,7 @@ export async function startRealScene(site) {
   mark('シェーダーの組み立て');
   step(0);
   mark('最初の 1 コマ');
+  site.entry.card.ready(begin);
   document.getElementById('loading').remove();
   if (DEBUG) { console.table(marks); window.__realMarks = marks; }
   renderer.setAnimationLoop(now => { step(Math.min(0.05, (now - last) / 1000)); last = now; });
@@ -390,5 +386,10 @@ export async function startRealScene(site) {
     console.warn('地面の高解像度素材を読み込めませんでした', error);
   });
 
-  if (DEBUG) window.__real = { ground, groundReady, resScaler, shadows, THREE, data, renderer, scene, camera, sky, terrain, water, grass, trees, treeList, structures, local, picnicSet, base, audio, controls, player, tod, setView, setHour, begin, sunPath, collider };
+  if (DEBUG) window.__real = { step, ground, groundReady, resScaler, shadows, THREE, data, renderer, scene, camera, sky, terrain, water, grass, trees, treeList, structures, local, picnicSet, base, audio, controls, player, tod, setView, setHour, begin, sunPath, collider };
+}
+
+export function prepareRealStart(id) {
+  const audio = createAudio();
+  return { audio, card:bindSceneStart(audio, id) };
 }

@@ -21,7 +21,7 @@
   <div id="help" class="box fade hidden">WASD/矢印: 歩く ・ Shift: 走る ・ ドラッグ: 見回す ・ クリック: そこへ歩く ・ 1〜5: 視点 ・ B: シートをここに敷く ・ Esc: メニューを閉じる</div>
   <div id="joy" class="fade hidden"><div id="joy-knob"></div><div id="joy-label">ここをドラッグで移動</div></div>
 
-  <div id="bar" class="box dock fade">
+  <div id="bar" inert class="box dock fade">
     <button id="v-lunch" title="拠点に戻る：シートに座って、江戸川の下流を眺める。時刻はそのまま（1）" aria-label="拠点に戻る">🧺</button>
     <button id="v-nap" title="寝っ転がる：その場に寝そべって空を見上げる。もう一度押すか歩くと起きる（2）" aria-label="寝っ転がる">😴</button>
     <button id="v-photo" title="堤防の上：自転車・歩行者道から下流を見る（Google マップの 360° 写真と同じ場所・向き）（3）" aria-label="堤防の上">🚲</button>
@@ -40,9 +40,9 @@
     <div id="credit">2026年10月18日の太陽の位置で描いています。<br>地形：国土地理院 基盤地図情報 数値標高モデル（DEM5A）を加工して作成 ／ 地面の種類：国土地理院 シームレス空中写真をもとに作成（地面の色は加工して作成） ／ 地図データ：© OpenStreetMap contributors<br>地面の素材：ambientCG（CC0）／ 木：ez-tree（MIT、Daniel Greenheck）</div>
   </div>
 
-  <div id="start">
+  <div id="start" class="hidden">
     <div class="card box">
-      <h1>🚲 妙典の岸のピクニック（写実版・試作）</h1>
+      <h1>🚲 妙典の岸のピクニック <span class="edition-label">写実版</span></h1>
       <p>市川市 妙典の江戸川の岸を、写実的な 3DCG で。行徳可動堰より下流の、もとの江戸川放水路の南西の岸です。堤防の上の自転車道から下流の妙典橋を眺め、川側の芝でお昼を食べて、3 つのアーチの水管橋と東西線の鉄橋を見上げます。夕日は妙典の町の向こうに沈みます。</p>
       <p>地形・川・橋・水管橋・送電線は、国土地理院の標高・空中写真と OpenStreetMap から実際の場所どおりに置いています。🚲 の視点は Google マップの 360° 写真（2025 年 6 月）と同じ場所・向きです。太陽は 2026年10月18日の位置です。</p>
       <div class="btns">
@@ -73,6 +73,7 @@
   <link rel="modulepreload" href="../engine/season.js" />
   <link rel="modulepreload" href="../engine/picnic-set.js" />
   <link rel="modulepreload" href="../engine/basecamp.js" />
+  <link rel="modulepreload" href="../engine/start-card.js" />
   <link rel="modulepreload" href="../engine/audio.js" />
   <link rel="modulepreload" href="js/terrain.js" />
   <link rel="modulepreload" href="js/sky.js" />
@@ -117,9 +118,10 @@
   <script type="module">
     import * as THREE from 'three';
     import { loadSite } from '../engine/site.js';
-    import { startRealScene } from './js/app.js';
+    import { startRealScene, prepareRealStart } from './js/app.js';
     import { createArchPipeBridge, stripeMaterial, createRailYard, createBoats } from '../realsite/myoden-structures.js';
     import { showStartupError } from '../engine/ui.js';
+    const entry = prepareRealStart('myoden');
     try {
 
     const data0 = await loadSite('myoden', '../scenes/myoden/');
@@ -141,6 +143,7 @@
     }
 
     await startRealScene({
+      entry,
       data: data0, id: 'myoden', base: '../scenes/myoden/', label: '江戸川 妙典の岸', pixelPage: '../myoden.html',
       viewKeys: ['lunch', 'nap', 'photo', 'sunset', 'bridge'],
       nearStepScale: 2, // 近景が 361 × 451 m と広いので、格子を 2 倍に（高で 50 cm）
@@ -274,7 +277,7 @@
       }
     });
 
-    } catch (error) { showStartupError(error); }
+    } catch (error) { entry.card.cancel(); showStartupError(error); }
   </script>
 </body>
 </html>

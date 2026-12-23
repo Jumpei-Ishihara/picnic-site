@@ -18,7 +18,8 @@
   </script>
   <script type="module">
     import * as THREE from 'three';
-    import { mountPicnicShell, bindSceneStart } from './engine/shell.js';
+    import { mountPicnicShell } from './engine/shell.js';
+    import { bindSceneStart, enterScene } from './engine/start-card.js';
     import { mulberry32, createToon, RAMP, rampify } from './engine/pixel-kit.js';
     import { createPixelRenderer } from './engine/pixel-renderer.js';
     import { createSky } from './engine/sky.js';
@@ -72,7 +73,7 @@
       }
     });
     const audio = createAudio();
-    const startCard = bindSceneStart(audio);
+    const startCard = bindSceneStart(audio, 'myoden');
     try {
 
     const BASE = 'scenes/myoden/';
@@ -533,14 +534,14 @@
       views, season:SEASON.key, sunPath, base, controls, player, setHour,
       lieDown, markView, standingEye:1.55, sheetViews:SHEET_VIEWS,
     });
-    function setView(name) {
+    function setView(name, animate) {
       if (name === 'riverside' && !base.isHome) {
         toast.show('拠点を元に戻すと、席から橋を眺められます');
         return;
       }
-      navigation.setView(name);
+      navigation.setView(name, animate);
     }
-    for (const k of Object.keys(views)) btn('v-' + k, () => setView(k));
+    for (const k of Object.keys(views)) btn('v-' + k, () => setView(k, true));
     bindSeasonUI(document.getElementById('season-row'), SEASON);
     for (const el of document.querySelectorAll('#start p, #credit')) el.innerHTML = el.innerHTML.replace('2026年10月18日', `${dateText(SEASON)}（${SEASON.label}）`);
     bindBaseCampUI({ base, toast, bind: btn, player: () => ({ x: player.x, z: player.z, yaw: player.yaw }), isEnabled: () => started && !capture.busy });
@@ -548,7 +549,7 @@
       if (!sceneKey(e) || e.repeat) return;
       const v = { Digit1: 'lunch', Digit2: 'nap', Digit3: 'photo', Digit4: 'sunset', Digit5: 'bridge', Digit6: 'riverside' }[e.code];
       if (!started || capture.busy) return;
-      if (v) setView(v);
+      if (v) setView(v, true);
       if (e.code === 'KeyP') exportPNG();
       if (e.code === 'KeyR') recordLoop(1);
 
@@ -583,13 +584,7 @@
     // ---- スタート画面
     function begin(view) {
       started = true;
-      document.getElementById('start').remove();
-      audio.init();
-      if (view) setView(view);
-      else { setView('lunch'); controls.setEye(1.55); }
-      controls.setMode('walk'); // スマホのスティックの表示を更新
-      if (!IS_TOUCH) document.getElementById('help').classList.remove('hidden');
-      autoHide.show();
+      enterScene(view, { site:'myoden', setView, navigation, controls, isTouch:IS_TOUCH, autoHide });
     }
 
     // ============================================================================

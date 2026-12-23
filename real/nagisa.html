@@ -21,7 +21,7 @@
   <div id="help" class="box fade hidden">WASD/矢印: 歩く ・ Shift: 走る ・ ドラッグ: 見回す ・ クリック: そこへ歩く ・ 1〜6: 視点 ・ B: シートをここに敷く ・ Esc: メニューを閉じる</div>
   <div id="joy" class="fade hidden"><div id="joy-knob"></div><div id="joy-label">ここをドラッグで移動</div></div>
 
-  <div id="bar" class="box dock fade">
+  <div id="bar" inert class="box dock fade">
     <button id="v-lunch" title="拠点に戻る：シートに座って、旧江戸川と舞浜を眺める。時刻はそのまま（1）" aria-label="拠点に戻る">🧺</button>
     <button id="v-nap" title="寝っ転がる：その場に寝そべって空を見上げる。もう一度押すか歩くと起きる（2）" aria-label="寝っ転がる">😴</button>
     <button id="v-sunset" title="夕日：展望の丘から、大観覧車と富士山のあいだに沈む夕日を見る（3）" aria-label="夕日">🌇</button>
@@ -40,9 +40,9 @@
     <div id="credit">2026年10月18日の太陽の位置で描いています。<br>地形：国土地理院 基盤地図情報 数値標高モデル（DEM5A）を加工して作成 ／ 地面の種類：国土地理院 シームレス空中写真をもとに作成 ／ 地図データ：© OpenStreetMap contributors<br>地面の素材：ambientCG（CC0）／ 木：ez-tree（MIT、Daniel Greenheck）</div>
   </div>
 
-  <div id="start">
+  <div id="start" class="hidden">
     <div class="card box">
-      <h1>🌊 なぎさ公園のピクニック（写実版・試作）</h1>
+      <h1>🌊 なぎさ公園のピクニック <span class="edition-label">写実版</span></h1>
       <p>江戸川区 南葛西の なぎさ公園を、写実的な 3DCG で。旧江戸川の河口に面した、木の多い公園です。展望の丘の芝生でスープを飲んで、木陰で昼寝をして、夕方は葛西臨海公園の大観覧車と富士山のあいだに沈む夕日を眺めます。魔法の文学館のカフェ・キキや、ポニーが柵の中を周回するポニーランドにも寄り道できます（⚙️ の「寄り道」）。</p>
       <p>地形・川・橋・建物・観覧車は、国土地理院の標高・空中写真と OpenStreetMap から実際の場所どおりに置いています。太陽は 2026年10月18日の位置です。</p>
       <div class="btns">
@@ -76,6 +76,7 @@
   <link rel="modulepreload" href="../engine/season.js" />
   <link rel="modulepreload" href="../engine/picnic-set.js" />
   <link rel="modulepreload" href="../engine/basecamp.js" />
+  <link rel="modulepreload" href="../engine/start-card.js" />
   <link rel="modulepreload" href="../engine/audio.js" />
   <link rel="modulepreload" href="js/terrain.js" />
   <link rel="modulepreload" href="js/sky.js" />
@@ -120,12 +121,13 @@
   <script type="module">
     import * as THREE from 'three';
     import { loadSite } from '../engine/site.js';
-    import { startRealScene } from './js/app.js';
+    import { startRealScene, prepareRealStart } from './js/app.js';
     import { createMuseum, createPonyRing, createGoatPen, createQueue, createSeawall, createPlayground, createAzaleas, createPonyLand, createPergola, createPicnicTable, createUtilityPoles, createHedge, createCafeDeck } from '../realsite/nagisa-facilities.js';
     import { stripeMaterial } from '../realsite/myoden-structures.js';
     import { createSurroundings, gateBridgeBackdrop } from '../realsite/nagisa-surroundings.js';
     import { createFerrisWheel } from '../engine/structures.js';
     import { showStartupError } from '../engine/ui.js';
+    const entry = prepareRealStart('nagisa');
     try {
 
     const data0 = await loadSite('nagisa', '../scenes/nagisa/');
@@ -135,6 +137,7 @@
     const inIto = (x, z) => { if (!ITO) return false; let r = false; for (let i = 0, j = ITO.length - 1; i < ITO.length; j = i++) { const [xi, zi] = ITO[i], [xj, zj] = ITO[j]; if ((zi > z) !== (zj > z) && x < xi + (z - zi) * (xj - xi) / (zj - zi)) r = !r; } return r; };
 
     await startRealScene({
+      entry,
       data: data0, id: 'nagisa', base: '../scenes/nagisa/', label: 'なぎさ公園', pixelPage: '../nagisa.html',
       viewKeys: ['lunch', 'nap', 'sunset', 'river', 'cafe', 'pony'],
       nearStepScale: 2, // 近景が 361 × 371 m と広いので、格子を 2 倍に（高で 50 cm）
@@ -229,7 +232,7 @@
       }
     });
 
-    } catch (error) { showStartupError(error); }
+    } catch (error) { entry.card.cancel(); showStartupError(error); }
   </script>
 </body>
 </html>

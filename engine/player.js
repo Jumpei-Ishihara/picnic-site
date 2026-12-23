@@ -43,6 +43,7 @@ export function createPlayerController(o) {
   const joy = { id: null, x0: 0, y0: 0, dx: 0, dy: 0, moved: false, t0: 0 };
   let lookPointer = null, lastLX = 0, lastLY = 0, tapStart = null;
   let autoWalk = null; // { x, z, stuckT, ...resolveTap が返した情報 }
+  let turnTime = 0, turnOffset = 0;
   let elapsed = 0, movedDistance = 0;
   let eyeNow = eye, eyeTarget = eye; // 目の高さ（座る・立つでなめらかに変わる）
   const tmpV = new THREE.Vector3(), tanV = new THREE.Vector3();
@@ -251,7 +252,9 @@ export function createPlayerController(o) {
         }
       }
       if (!autoWalk) marker.visible = false;
-      camera.rotation.set(player.pitch, player.yaw, 0);
+      // 着地時だけ短く補間する。入力と固定フレーム描画では直ちに実際の向きに合わせる。
+      if (turnTime) turnTime = !dt || moved || lookPointer !== null ? 0 : Math.max(0, turnTime - dt);
+      camera.rotation.set(player.pitch, player.yaw + turnOffset * (turnTime / 0.22) ** 3, 0);
     } else {
       if (!strollPaused && !isFrozen()) strollU = (strollU + strollSpeed * dt / routeLen) % 1;
       const p = route.getPointAt(strollU, tmpV);
@@ -296,7 +299,12 @@ export function createPlayerController(o) {
     // 目の高さを変える（座る・立つ）。instant なら補間せずに即座に
     setEye(h, instant = false) { eyeTarget = h; if (instant) eyeNow = h; },
     // 目の高さの補間と歩行の揺れを止めて、カメラを静止させる（ループ動画の録画前に）
-    settle() { eyeNow = eyeTarget; player.bobBlend = 0; },
+    easeTurn(from) {
+      const d = from - player.yaw;
+      turnOffset = Math.max(-0.15, Math.min(0.15, Math.atan2(Math.sin(d), Math.cos(d))));
+      turnTime = 0.22;
+    },
+    settle() { turnTime = 0; eyeNow = eyeTarget; player.bobBlend = 0; },
     get eye() { return eyeTarget; },
     get mode() { return mode; },
     get paused() { return strollPaused; },
